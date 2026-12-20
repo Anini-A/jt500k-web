@@ -219,6 +219,10 @@ export default function ChatWidget({ onClose, initialPrompt, initialInput }: { o
       if (rafRef.current) cancelAnimationFrame(rafRef.current)
       if (noSpeechTimerRef.current) clearTimeout(noSpeechTimerRef.current)
       if (silenceHangTimerRef.current) clearTimeout(silenceHangTimerRef.current)
+      if (copyTimer.current) clearTimeout(copyTimer.current)
+      if (liveWsRef.current) { liveWsRef.current.onclose = null; liveWsRef.current.close(); liveWsRef.current = null }
+      if (audioElRef.current) { audioElRef.current.onended = null; audioElRef.current.pause(); audioElRef.current = null }
+      playCtxRef.current?.close()
       recogRef.current?.stop?.()
       mediaRef.current?.stop()
       streamRef.current?.getTracks().forEach((t) => t.stop())

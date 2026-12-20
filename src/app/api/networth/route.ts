@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase'
 import { fetchAllRows } from '@/lib/fetchAll'
 import { indexMonthlyReturns, reconstructHistory, type MonthlyFlow } from '@/lib/backfill'
+import { serverMonth } from '@/lib/date'
 
 export const dynamic = 'force-dynamic'
 export const fetchCache = 'force-no-store'
@@ -43,7 +44,7 @@ export async function GET() {
   const investments = Math.round((holdingsValue + cashValue) * 100) / 100
   const debtsTotal = Math.round(debtsRemaining * 100) / 100
   const netWorth = Math.round((holdingsValue + cashValue - debtsRemaining) * 100) / 100
-  const month = new Date().toISOString().slice(0, 7)
+  const month = serverMonth()
 
   // upsert this month's snapshot (keeps the current month live, freezes past months)
   await supabaseAdmin.from('net_worth_snapshots').upsert(

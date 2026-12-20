@@ -12,6 +12,7 @@ create table if not exists bill_accounts (
   sort int default 0,
   created_at timestamptz default now()
 );
+alter table bill_accounts enable row level security;
 
 alter table bills add column if not exists account_id uuid references bill_accounts(id) on delete cascade;
 

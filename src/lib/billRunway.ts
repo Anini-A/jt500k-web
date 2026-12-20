@@ -68,9 +68,9 @@ export interface Cycle<T extends BillRow = BillRow> {
 // Coverage is monotonic — nothing is ever added back — so once the running balance dips below
 // the buffer it never recovers. That makes coverage a single cutoff DATE rather than a per-bill
 // property: every bill on or before it is funded, everything after isn't.
-export function projectCycle<T extends BillRow>(bills: T[], s: BillSettings): Cycle<T> {
+export function projectCycle<T extends BillRow>(bills: T[], s: BillSettings, todayISO?: string): Cycle<T> {
   const active = (bills || []).filter((b) => b.active !== false)
-  const today = strip(new Date())
+  const today = strip(todayISO ? new Date(todayISO + 'T00:00:00') : new Date())
   const startRaw = strip(new Date((s.balance_as_of || ymd(today)) + 'T00:00:00'))
   const from = startRaw < today ? today : startRaw // never project into the past
   const upcoming = nextOccurrences(active, from)

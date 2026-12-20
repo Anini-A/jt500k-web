@@ -32,8 +32,8 @@ export async function POST(req: NextRequest) {
 
     let lastErr = ''
     for (const model of MODELS) {
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_KEY}`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body,
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY! }, body,
       })
       if (!res.ok) { lastErr = (await res.text()).slice(0, 300); continue }
       const data = await res.json()

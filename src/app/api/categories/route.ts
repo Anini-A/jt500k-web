@@ -72,7 +72,7 @@ export async function POST(req: NextRequest) {
     const { error } = await supabaseAdmin.from('categories').update(patch).eq('id', id)
     if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 
-    // propagate rename + type change to transactions
+    // propagate rename + type change to transactions and linked tables
     const txPatch: Record<string, unknown> = {}
     if (patch.name) txPatch.category = patch.name
     if (patch.type) txPatch.type = patch.type
@@ -81,11 +81,19 @@ export async function POST(req: NextRequest) {
       // also match by old name in case some rows lack category_id
       if (patch.name) await supabaseAdmin.from('transactions').update({ category: patch.name, ...(patch.type ? { type: patch.type } : {}) }).eq('category', existing.name)
     }
+    if (patch.name) {
+      await supabaseAdmin.from('budgets').update({ category: patch.name }).eq('category', existing.name)
+      await supabaseAdmin.from('category_budgets').update({ category: patch.name }).eq('category', existing.name)
+      await supabaseAdmin.from('bills').update({ category: patch.name }).eq('category', existing.name)
+      await supabaseAdmin.from('recurring').update({ category: patch.name, ...(patch.type ? { type: patch.type } : {}) }).eq('category', existing.name)
+    } else if (patch.type) {
+      await supabaseAdmin.from('recurring').update({ type: patch.type }).eq('category', existing.name)
+    }
     return NextResponse.json({ ok: true })
   }
 
   if (action === 'reassign') {
-    // move ALL transactions from one category into another
+    // move ALL transactions and linked records from one category into another
     const { fromId, toId } = body
     const { data: from } = await supabaseAdmin.from('categories').select('*').eq('id', fromId).maybeSingle()
     const { data: to } = await supabaseAdmin.from('categories').select('*').eq('id', toId).maybeSingle()
@@ -93,6 +101,9 @@ export async function POST(req: NextRequest) {
     const upd = { category: to.name, category_id: to.id, type: to.type }
     await supabaseAdmin.from('transactions').update(upd).eq('category_id', fromId)
     await supabaseAdmin.from('transactions').update(upd).eq('category', from.name)
+    await supabaseAdmin.from('budgets').update({ category: to.name }).eq('category', from.name)
+    await supabaseAdmin.from('bills').update({ category: to.name }).eq('category', from.name)
+    await supabaseAdmin.from('recurring').update({ category: to.name, type: to.type }).eq('category', from.name)
     return NextResponse.json({ ok: true })
   }
 
@@ -109,7 +120,11 @@ export async function POST(req: NextRequest) {
       const upd = { category: to.name, category_id: to.id, type: to.type }
       await supabaseAdmin.from('transactions').update(upd).eq('category_id', id)
       await supabaseAdmin.from('transactions').update(upd).eq('category', cat.name)
+      await supabaseAdmin.from('budgets').update({ category: to.name }).eq('category', cat.name)
+      await supabaseAdmin.from('bills').update({ category: to.name }).eq('category', cat.name)
+      await supabaseAdmin.from('recurring').update({ category: to.name, type: to.type }).eq('category', cat.name)
     }
+    await supabaseAdmin.from('category_budgets').delete().eq('category', cat.name)
     const { error } = await supabaseAdmin.from('categories').delete().eq('id', id)
     if (error) return NextResponse.json({ error: error.message }, { status: 500 })
     return NextResponse.json({ ok: true })

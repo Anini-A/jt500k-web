@@ -18,6 +18,7 @@ export async function GET() {
       .from('transactions')
       .select('id, date, type, category, description, amount')
       .order('date', { ascending: true })
+      .order('id', { ascending: true })
       .range(from, from + pageSize - 1)
     if (error) return NextResponse.json({ error: error.message }, { status: 500 })
     all.push(...(data ?? []))

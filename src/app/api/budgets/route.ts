@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase'
 import { fetchAllRows } from '@/lib/fetchAll'
+import { serverMonth } from '@/lib/date'
 
 export const dynamic = 'force-dynamic'
 export const fetchCache = 'force-no-store'
@@ -34,7 +35,7 @@ export async function GET(req: NextRequest) {
   const tx = allTx ?? []
   // tracking month = requested ?month=YYYY-MM, else the CURRENT calendar month
   // (not the latest month in data — future-dated entries must not hijack it)
-  const current = new Date().toISOString().slice(0, 7)
+  const current = serverMonth()
   const monthParam = new URL(req.url).searchParams.get('month')
   const month = monthParam && /^\d{4}-\d{2}$/.test(monthParam) ? monthParam : current
   const availableMonths = [...new Set([current, ...tx.map((t) => (t.date as string).slice(0, 7))])].sort().reverse()

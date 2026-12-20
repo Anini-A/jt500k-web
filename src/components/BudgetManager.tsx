@@ -50,7 +50,11 @@ export default function BudgetManager() {
   type BudgetData = { month: string; label: string; availableMonths?: string[]; envelopes: Envelope[]; monthActuals?: { income: number; outflow: number }; debtSummary?: DebtSummary; totalBudgeted: number; totalSpent: number }
   // Seeded from cache only when it holds the month being asked for — otherwise the card
   // would paint another month's figures for a frame.
-  const cachedBudget = (() => { const c = cachedValue<BudgetData>('/api/budgets'); return c?.month === today().slice(0, 7) ? c : null })()
+  const cachedBudget = (() => {
+    const cur = today().slice(0, 7)
+    const c = cachedValue<BudgetData>(`/api/budgets?month=${cur}`) ?? cachedValue<BudgetData>('/api/budgets')
+    return c?.month === cur ? c : null
+  })()
   const [data, setData] = useState<BudgetData | null>(cachedBudget)
   const [cats, setCats] = useState<{ name: string; type: string }[]>([])
   const [month, setMonth] = useState(today().slice(0, 7)) // current local month

@@ -10,15 +10,47 @@ fs.readFileSync(path.join(__dirname, '..', '.env.local'), 'utf8').split('\n').fo
 const { createClient } = require('@supabase/supabase-js')
 const sb = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY)
 
-const TABLES = ['households', 'users', 'categories', 'transactions', 'budgets', 'debts', 'holdings']
+const PAGE_SIZE = 1000
+const TABLES = [
+  { name: 'households', orderBy: ['id'] },
+  { name: 'users', orderBy: ['id'] },
+  { name: 'categories', orderBy: ['id'] },
+  { name: 'transactions', orderBy: ['id'] },
+  { name: 'budgets', orderBy: ['id'] },
+  { name: 'category_budgets', orderBy: ['id'] },
+  { name: 'debts', orderBy: ['id'] },
+  { name: 'holdings', orderBy: ['id'] },
+  { name: 'manual_assets', orderBy: ['id'] },
+  { name: 'net_worth_snapshots', orderBy: ['id'] },
+  { name: 'recurring', orderBy: ['id'] },
+  { name: 'household_profile', orderBy: ['id'] },
+  { name: 'bills', orderBy: ['id'] },
+  { name: 'bill_settings', orderBy: ['household_id'] },
+  { name: 'bill_accounts', orderBy: ['id'] },
+  { name: 'cards', orderBy: ['id'] },
+  { name: 'import_drafts', orderBy: ['id'] },
+  { name: 'dismissed_notifs', orderBy: ['household_id', 'notif_id'] },
+]
+
+async function fetchAll(table, orderBy) {
+  const all = []
+  for (let from = 0; ; from += PAGE_SIZE) {
+    let q = sb.from(table).select('*')
+    for (const col of orderBy) q = q.order(col, { ascending: true })
+    const { data, error } = await q.range(from, from + PAGE_SIZE - 1)
+    if (error) throw new Error(`${table}: ${error.message}`)
+    const page = data || []
+    all.push(...page)
+    if (page.length < PAGE_SIZE) return all
+  }
+}
 
 async function main() {
-  const out = { app: 'jt500k', version: 1, exportedAt: new Date().toISOString(), counts: {} }
-  for (const t of TABLES) {
-    const { data, error } = await sb.from(t).select('*')
-    if (error) { console.error(t, error.message); process.exit(1) }
-    out[t] = data || []
-    out.counts[t] = (data || []).length
+  const out = { app: 'jt500k', version: 2, exportedAt: new Date().toISOString(), counts: {} }
+  for (const { name, orderBy } of TABLES) {
+    const data = await fetchAll(name, orderBy)
+    out[name] = data
+    out.counts[name] = data.length
   }
   const dir = path.join(__dirname, '..', 'backups')
   fs.mkdirSync(dir, { recursive: true })

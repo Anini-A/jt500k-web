@@ -77,8 +77,8 @@ export async function POST(req: NextRequest) {
     const models = [GEMINI_MODEL, 'gemini-3.8-flash'].filter((m, i, a) => m && a.indexOf(m) === i)
     let out: any = null, lastErr = ''
     for (const model of models) {
-      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_KEY}`,
-        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+        { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY! }, body: JSON.stringify(body) })
       if (!r.ok) { lastErr = `${model} ${r.status}: ` + (await r.text()).slice(0, 200); console.error('import/parse', lastErr); continue }
       const d = await r.json()
       const txt = d?.candidates?.[0]?.content?.parts?.map((p: any) => p.text).join('') || ''

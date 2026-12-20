@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase'
 import { fetchAllRows } from '@/lib/fetchAll'
 import { projectCycle } from '@/lib/billRunway'
-import { ymd } from '@/lib/date'
+import { serverToday, ymd } from '@/lib/date'
 
 export const dynamic = 'force-dynamic'
 export const fetchCache = 'force-no-store'
@@ -42,7 +42,8 @@ export async function GET() {
   // The CURRENT calendar month. Bills are often logged ahead of time, and taking the
   // furthest-dated row instead would hand the whole alert set to a future month the
   // moment one October payment is entered — going quiet about the month you're in.
-  const curMonth = ymd(new Date()).slice(0, 7)
+  const todayISO = serverToday()
+  const curMonth = todayISO.slice(0, 7)
 
   // ---- 1) Over-budget alerts (this month) ----
   const spentThisMonth = new Map<string, number>()
@@ -63,7 +64,7 @@ export async function GET() {
   }
 
   // ---- 2) Category spending trends (last complete month vs prior 3-month avg) ----
-  const now = new Date()
+  const now = new Date(todayISO + 'T12:00:00')
   const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1)
   const completeMonth = `${prev.getFullYear()}-${String(prev.getMonth() + 1).padStart(2, '0')}`
   const monthCat = new Map<string, Map<string, number>>() // month -> cat -> total
@@ -206,13 +207,12 @@ export async function GET() {
     if (holds && holds.length) {
       const latest = holds.reduce((mx, h) => (h.as_of && h.as_of > mx ? (h.as_of as string) : mx), '')
       if (latest) {
-        const now2 = new Date()
-        const period = Math.floor(now2.getMonth() / 2)              // 0..5
-        const periodStart = new Date(now2.getFullYear(), period * 2, 1)
+        const period = Math.floor(now.getMonth() / 2)              // 0..5
+        const periodStart = new Date(now.getFullYear(), period * 2, 1)
         const periodStartISO = ymd(periodStart)
         if (latest < periodStartISO) {                             // nothing uploaded this period yet
           out.push({
-            id: `holdings-refresh-${now2.getFullYear()}P${period}`, icon: '📈', severity: 'info', kind: 'action', dismissible: true,
+            id: `holdings-refresh-${now.getFullYear()}P${period}`, icon: '📈', severity: 'info', kind: 'action', dismissible: true,
             title: 'Time to update your investments',
             detail: `Holdings were last updated ${latest}. Upload Jean's and Henriette's latest Wealthsimple CSVs to keep net worth accurate and record this period's point.`,
           })
@@ -227,7 +227,7 @@ export async function GET() {
   for (const acc of billAccounts) {
     const accBills = allBills.filter((b: any) => b.account_id === acc.id)
     if (!accBills.length) continue
-    const c = projectCycle(accBills, acc)
+    const c = projectCycle(accBills, acc, todayISO)
     if (c.short > 0 && c.firstShort) {
       // `short` is the cash needed to clear the cycle. The old figure was the gap at the
       // FIRST missed bill only, which read as "top up this and you're fine" when it covered

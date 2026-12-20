@@ -1,13 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { AUTH_COOKIE, sitePassword, tokenFor } from '@/lib/auth'
+import { AUTH_COOKIE, safeEqual, sitePassword, tokenFor } from '@/lib/auth'
 
 // Protect the whole site behind a single shared password.
-// If SITE_PASSWORD is not set, the gate is disabled (site stays open).
+// In production, fail closed if SITE_PASSWORD is not configured.
 export async function middleware(req: NextRequest) {
-  const pw = sitePassword()
-  if (!pw) return NextResponse.next() // gate disabled
-
   const { pathname } = req.nextUrl
+  const pw = sitePassword()
+  if (!pw) {
+    if (process.env.NODE_ENV === 'production') {
+      if (pathname.startsWith('/api/')) {
+        return NextResponse.json({ error: 'Site password not configured' }, { status: 503 })
+      }
+      return new NextResponse('Site password not configured', { status: 503 })
+    }
+    return NextResponse.next() // gate disabled in non-production
+  }
 
   // Always allow the login page, the auth endpoint, and PWA metadata/icons.
   if (
@@ -19,7 +26,7 @@ export async function middleware(req: NextRequest) {
 
   const cookie = req.cookies.get(AUTH_COOKIE)?.value
   const expected = await tokenFor(pw)
-  if (cookie === expected) return NextResponse.next()
+  if (cookie && safeEqual(cookie, expected)) return NextResponse.next()
 
   // API calls get a 401; page requests get redirected to /login.
   if (pathname.startsWith('/api/')) {

@@ -36,9 +36,9 @@ export async function POST(req: NextRequest) {
     const clean = String(text || '').trim().slice(0, 900) // keep responses snappy/cheap
     if (!clean) return NextResponse.json({ error: 'no text' }, { status: 400 })
 
-    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${TTS_MODEL}:generateContent?key=${GEMINI_KEY}`, {
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${TTS_MODEL}:generateContent`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY! },
       body: JSON.stringify({
         contents: [{ parts: [{ text: clean }] }],
         generationConfig: {

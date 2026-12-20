@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase'
 import { fetchAllRows } from '@/lib/fetchAll'
 import { projectCycle } from '@/lib/billRunway'
+import { serverToday } from '@/lib/date'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 30
@@ -13,8 +14,7 @@ const GEMINI_KEY = process.env.GEMINI_API_KEY
 // falls back to lite/2.0 on overload. Override with GEMINI_MODEL.
 // gemini-2.5-flash(-lite) was sunset for new users — see the fallback list below.
 const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.8-flash-lite'
-const ANTHROPIC_KEY =
-  process.env.ANTHROPIC_API_KEY || process.env.NEXT_PUBLIC_ANTHROPIC_API_KEY
+const ANTHROPIC_KEY = process.env.ANTHROPIC_API_KEY
 
 const norm = (s: string | null) => (s || '').trim().toLowerCase()
 
@@ -169,7 +169,8 @@ async function buildContext(clientDate?: string) {
     ? profSections.map((s) => `${s.icon || ''} ${s.title}:\n${(s.items || []).map((it: any) => `  - ${it.label}: ${it.value}`).join('\n')}`).join('\n\n')
     : ''
 
-  const cutoff = clientDate && /^\d{4}-\d{2}-\d{2}$/.test(clientDate) ? clientDate : new Date().toISOString().slice(0, 10)
+  const todayStr = clientDate && /^\d{4}-\d{2}-\d{2}$/.test(clientDate) ? clientDate : serverToday()
+  const cutoff = todayStr
   const recent = [...txns].filter((t: any) => (t.date as string) <= cutoff) // exclude future-dated so "recent" is actually recent
     .sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 25)
     .map((t: any) => `  - id=${t.id ?? '?'} · ${t.date} · ${t.type} · ${t.category ?? '—'} · ${t.description ?? '—'} · ${money(Number(t.amount))}`).join('\n')
@@ -274,7 +275,7 @@ ${debtMonthList || '  (none)'}
   if (billAccounts.length) {
     const blocks = billAccounts.map((acc) => {
       const accBills = allBills.filter((b) => b.account_id === acc.id)
-      const c = projectCycle(accBills, acc)
+      const c = projectCycle(accBills, acc, todayStr)
       const buf = Number(acc.buffer) || 0
       const verdict = !accBills.length ? 'no bills'
         : c.short > 0 && c.firstShort
@@ -291,8 +292,7 @@ ${blocks}`
   }
 
   // use the caller's LOCAL date when provided (server runs in UTC, which is a day ahead in the evening for Winnipeg)
-  const nowD = /^\d{4}-\d{2}-\d{2}$/.test(clientDate || '') ? new Date(clientDate + 'T12:00:00') : new Date()
-  const todayStr = clientDate && /^\d{4}-\d{2}-\d{2}$/.test(clientDate) ? clientDate : nowD.toISOString().slice(0, 10)
+  const nowD = new Date(todayStr + 'T12:00:00')
   const thisM = nowD.toLocaleString('en', { month: 'long', year: 'numeric' })
   const lastM = new Date(nowD.getFullYear(), nowD.getMonth() - 1, 1).toLocaleString('en', { month: 'long', year: 'numeric' })
 
@@ -439,8 +439,8 @@ async function geminiGenerate({ system, contents, noTools }: { system: string; c
     for (let attempt = 0; attempt < 2; attempt++) {
       let res: Response
       try {
-        res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_KEY}`,
-          { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+        res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+          { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': GEMINI_KEY! }, body: JSON.stringify(body) })
       } catch (e: any) { lastErr = e.message; break }
       if (res.ok) return { ok: true as const, data: await res.json() }
       lastErr = await res.text()
@@ -571,9 +571,8 @@ export async function POST(req: NextRequest) {
       const find = calls.find((c: any) => c.name === 'find_transactions')
       if (find) {
         const results = await searchTransactions(find.args || {})
-        const cad2 = (n: any) => '$' + (Number(n) || 0).toLocaleString()
         const block = results.length
-          ? results.map((t: any) => `  - id=${t.id} · ${t.date} · ${t.type} · ${t.category ?? '—'} · ${t.description ?? '—'} · ${cad2(t.amount)}`).join('\n')
+          ? results.map((t: any) => `  - id=${t.id} · ${t.date} · ${t.type} · ${t.category ?? '—'} · ${t.description ?? '—'} · ${cad(t.amount)}`).join('\n')
           : '  (no matching transactions found)'
         const r2 = await geminiGenerate({ system: `${fullSystem}\n\nSEARCH RESULTS (use these exact ids):\n${block}`, contents })
         if (r2.ok) ({ calls, reply } = parseGemini(r2.data))

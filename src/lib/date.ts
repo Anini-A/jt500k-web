@@ -8,3 +8,15 @@ export const ymd = (d: Date = new Date()) =>
 
 // Today's date (local), YYYY-MM-DD.
 export const today = () => ymd()
+
+// Today's date (YYYY-MM-DD) in the household timezone (defaults to America/Winnipeg)
+// for server routes that run in UTC on Vercel.
+export const serverToday = (tz = process.env.APP_TIMEZONE || 'America/Winnipeg') =>
+  new Intl.DateTimeFormat('en-CA', {
+    timeZone: tz,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date())
+
+export const serverMonth = (tz?: string) => serverToday(tz).slice(0, 7)

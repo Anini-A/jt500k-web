@@ -12,11 +12,14 @@ export async function fetchAllRows<T = any>(
   table: string,
   columns: string,
   refine?: (q: any) => any,
+  orderBy: string | string[] = 'id',
 ): Promise<T[]> {
+  const orderCols = Array.isArray(orderBy) ? orderBy : [orderBy]
   const all: T[] = []
   for (let from = 0; ; from += PAGE_SIZE) {
     let q = supabaseAdmin.from(table).select(columns)
     if (refine) q = refine(q)
+    for (const col of orderCols) q = q.order(col, { ascending: true })
     const { data, error } = await q.range(from, from + PAGE_SIZE - 1)
     if (error) throw new Error(error.message)
     const page = (data ?? []) as T[]

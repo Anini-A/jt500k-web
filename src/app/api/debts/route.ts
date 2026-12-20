@@ -78,8 +78,28 @@ export async function PATCH(req: NextRequest) {
   if (amount != null && !isNaN(Number(amount)) && Number(amount) > 0) patch.amount = Number(amount)
   if (Object.keys(patch).length === 0) return NextResponse.json({ error: 'Nothing to update' }, { status: 400 })
 
+  const { data: existing } = await supabaseAdmin.from('debts').select('id, name').eq('id', id).maybeSingle()
+  if (!existing) return NextResponse.json({ error: 'Debt not found' }, { status: 404 })
+
   const { error } = await supabaseAdmin.from('debts').update(patch).eq('id', id)
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+
+  // Cascade rename so past repayments and linked plan/bill rows stay attached.
+  if (typeof patch.name === 'string' && patch.name !== existing.name) {
+    const newName = patch.name
+    const oldNorm = norm(existing.name)
+    const pays = await fetchAllRows<{ id: string; description: string | null }>(
+      'transactions',
+      'id, description',
+      (q) => q.eq('category', 'Debt Repayment'),
+    )
+    const ids = pays.filter((p) => norm(p.description) === oldNorm).map((p) => p.id)
+    for (let i = 0; i < ids.length; i += 200) {
+      await supabaseAdmin.from('transactions').update({ description: newName }).in('id', ids.slice(i, i + 200))
+    }
+    await supabaseAdmin.from('budgets').update({ debt_name: newName }).eq('debt_name', existing.name)
+    await supabaseAdmin.from('bills').update({ debt_name: newName }).eq('debt_name', existing.name)
+  }
   return NextResponse.json({ ok: true })
 }
 

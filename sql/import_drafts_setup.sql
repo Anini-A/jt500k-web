@@ -10,6 +10,7 @@ create table if not exists cards (
   name text not null,
   created_at timestamptz default now()
 );
+alter table cards enable row level security;
 
 -- Formatted-but-not-yet-logged transactions.
 -- rows = jsonb array of { date, description, category, type, amount, card }
@@ -21,4 +22,5 @@ create table if not exists import_drafts (
   created_at timestamptz default now(),
   updated_at timestamptz default now()
 );
+alter table import_drafts enable row level security;
 create index if not exists import_drafts_household_idx on import_drafts(household_id, updated_at desc);

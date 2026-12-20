@@ -153,3 +153,4 @@ create table if not exists household_profile (
   updated_at timestamptz default now(),
   unique(household_id)
 );
+alter table household_profile enable row level security;

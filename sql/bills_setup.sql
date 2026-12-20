@@ -23,6 +23,9 @@ create table if not exists bill_settings (
   updated_at timestamptz default now()
 );
 
+alter table bills enable row level security;
+alter table bill_settings enable row level security;
+
 -- Seed the 11 recurring bills (ranged bills use their EARLIEST day = worst-case safe).
 -- Only seeds if the table is empty, so re-running won't duplicate.
 insert into bills (household_id, name, day, amount, quarterly, next_due)

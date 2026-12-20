@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { LogOut, Download, Cloud, RefreshCw, Landmark } from 'lucide-react'
 import CategoryManager from './CategoryManager'
 import { useToast } from './Feedback'
-import { getJSON } from '@/lib/fresh'
+import { clearClientCaches, getJSON } from '@/lib/fresh'
 import { today } from '@/lib/date'
 
 interface Settings {
@@ -126,7 +126,7 @@ export default function SettingsPanel() {
             Protected by a shared password, remembered once per device.
           </p>
           <button className="btn btn-secondary" style={{ width: '100%', maxWidth: 420, justifyContent: 'center' }}
-            onClick={async () => { await fetch('/api/auth', { method: 'DELETE' }); window.location.href = '/login' }}>
+            onClick={async () => { await fetch('/api/auth', { method: 'DELETE' }); clearClientCaches(); window.location.href = '/login' }}>
             <LogOut size={15} /> Sign out
           </button>
           <p className="stat-label" style={{ textTransform: 'none', letterSpacing: 0, marginTop: 16, marginBottom: 0 }}>

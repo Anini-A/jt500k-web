@@ -10,3 +10,4 @@ create table if not exists dismissed_notifs (
   created_at timestamptz default now(),
   primary key (household_id, notif_id)
 );
+alter table dismissed_notifs enable row level security;
