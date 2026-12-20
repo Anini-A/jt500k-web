@@ -94,12 +94,11 @@ export default function JourneyCard() {
       let avg = 0
       if (Array.isArray(x.monthly) && x.monthly.length) {
         const last = x.monthly.slice(-6)
-        avg = last.reduce((s: number, m: any) => s + (Number(m.savings) || 0), 0) / last.length
+        avg = last.reduce((s: number, m: any) => s + (Number(m.savings) || 0) + (Number(m.debtRepaid) || 0), 0) / last.length
       }
-      setAvgSave(avg)
-      // seed the "Saving / month" input from the real pace once (charts is the source of truth,
-      // not the cache-warm 0 that lets the card paint instantly)
-      if (!seeded.current) { seeded.current = true; setOverride(String(Math.max(0, Math.round(avg)))) }
+      const pace = Number(x.plannedMonthlyWealthPace) > 0 && avg < 100 ? Number(x.plannedMonthlyWealthPace) : avg
+      setAvgSave(pace)
+      if (!seeded.current) { seeded.current = true; setOverride(String(Math.max(0, Math.round(pace)))) }
     }).catch(() => setAvgSave((v) => (v === null ? 0 : v)))
   }, [])
 

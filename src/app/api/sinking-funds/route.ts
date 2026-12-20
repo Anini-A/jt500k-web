@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase'
 import { fetchAllRows } from '@/lib/fetchAll'
 import { serverMonth } from '@/lib/date'
+import { HISTORY_CUTOVER_DATE } from '@/lib/allocations'
 
 export const dynamic = 'force-dynamic'
 export const fetchCache = 'force-no-store'
@@ -23,10 +24,25 @@ export async function GET() {
     .order('created_at', { ascending: true })
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 
-  const txns = await fetchAllRows<{ date: string; type: string; category: string | null; amount: number }>(
-    'transactions',
-    'date, type, category, amount',
-  )
+  const [txns, entriesRes] = await Promise.all([
+    fetchAllRows<{ date: string; type: string; category: string | null; amount: number }>(
+      'transactions',
+      'date, type, category, amount',
+      (q) => q.lte('date', HISTORY_CUTOVER_DATE),
+    ),
+    supabaseAdmin
+      .from('reserve_entries')
+      .select('id, fund_id, entry_date, kind, amount, note, payday_run_id, created_at')
+      .order('entry_date', { ascending: false })
+      .order('created_at', { ascending: false })
+      .then((r) => r, () => ({ data: [] as any[] })),
+  ])
+  const entriesByFund = new Map<string, any[]>()
+  for (const e of entriesRes.data ?? []) {
+    const arr = entriesByFund.get(e.fund_id) || []
+    arr.push(e)
+    entriesByFund.set(e.fund_id, arr)
+  }
   const curMonth = serverMonth()
 
   const rows = (funds ?? []).map((f: any) => {
@@ -38,17 +54,34 @@ export async function GET() {
     let savedThisMonth = 0
     let spentThisMonth = 0
 
-    for (const t of txns) {
-      if (t.date < since) continue
-      const amt = Number(t.amount) || 0
-      const inMonth = t.date.slice(0, 7) === curMonth
-      if (f.save_category && t.type === 'savings' && t.category === f.save_category) {
-        saved += amt
-        if (inMonth) savedThisMonth += amt
+    // Legacy category-linked movements (<= 2026-12-31)
+    if (f.save_category || f.spend_category) {
+      for (const t of txns) {
+        if (t.date < since) continue
+        const amt = Number(t.amount) || 0
+        const inMonth = t.date.slice(0, 7) === curMonth
+        if (f.save_category && t.type === 'savings' && t.category === f.save_category) {
+          saved += amt
+          if (inMonth) savedThisMonth += amt
+        }
+        if (f.spend_category && t.type === 'expense' && t.category === f.spend_category) {
+          spent += amt
+          if (inMonth) spentThisMonth += amt
+        }
       }
-      if (f.spend_category && t.type === 'expense' && t.category === f.spend_category) {
+    }
+
+    // Allocation-first reserve entries (2027+ payday deposits & manual draws)
+    const fundEntries = entriesByFund.get(f.id) || []
+    for (const e of fundEntries) {
+      const amt = Number(e.amount) || 0
+      const inMonth = String(e.entry_date || '').slice(0, 7) === curMonth
+      if (e.kind === 'spend') {
         spent += amt
         if (inMonth) spentThisMonth += amt
+      } else {
+        saved += amt
+        if (inMonth) savedThisMonth += amt
       }
     }
 
@@ -65,6 +98,14 @@ export async function GET() {
       savedThisMonth: round(savedThisMonth),
       spentThisMonth: round(spentThisMonth),
       balance: round(start + saved - spent),
+      entries: fundEntries.slice(0, 20).map((e) => ({
+        id: e.id as string,
+        entry_date: e.entry_date as string,
+        kind: e.kind as 'add' | 'spend',
+        amount: round(Number(e.amount) || 0),
+        note: (e.note as string) || null,
+        from_payday: !!e.payday_run_id,
+      })),
     }
   })
 

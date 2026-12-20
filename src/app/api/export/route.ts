@@ -27,6 +27,10 @@ const TABLES: { name: string; orderBy: string | string[] }[] = [
   { name: 'dismissed_notifs', orderBy: ['household_id', 'notif_id'] },
   { name: 'sinking_funds', orderBy: 'id' },
   { name: 'registered_room', orderBy: 'id' },
+  { name: 'allocation_streams', orderBy: 'id' },
+  { name: 'allocation_plan_items', orderBy: 'id' },
+  { name: 'payday_runs', orderBy: 'id' },
+  { name: 'reserve_entries', orderBy: 'id' },
 ]
 
 // GET /api/export — complete snapshot of every table (backup/restore).
@@ -46,7 +50,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
-  const out: Record<string, any> = { app: 'jt500k', version: 2, exportedAt: new Date().toISOString() }
+  const out: Record<string, any> = { app: 'jt500k', version: 3, exportedAt: new Date().toISOString() }
   const counts: Record<string, number> = {}
   for (const { name, orderBy } of TABLES) {
     try {

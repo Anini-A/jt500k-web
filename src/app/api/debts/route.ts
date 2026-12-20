@@ -1,56 +1,28 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase'
 import { fetchAllRows } from '@/lib/fetchAll'
+import { loadUnifiedDebts } from '@/lib/debtMath'
+import { normKey, round2 } from '@/lib/allocations'
 
 export const dynamic = 'force-dynamic'
 export const fetchCache = 'force-no-store'
 export const revalidate = 0
 
 const noStore = { headers: { 'Cache-Control': 'no-store, max-age=0' } }
-const norm = (s: string | null) => (s || '').trim().toLowerCase()
 
 async function household() {
   const { data } = await supabaseAdmin.from('households').select('id').order('created_at').limit(1).maybeSingle()
   return data?.id as string | undefined
 }
 
-// GET /api/debts — debts with computed repayment progress.
-// A payment counts toward a debt when its category is "Debt Repayment" and
-// its description matches the debt name (case/whitespace-insensitive).
+// GET /api/debts — debts with unified repayment progress (<= 2026 txns + >= 2027 allocations)
 export async function GET() {
-  const { data: debts, error } = await supabaseAdmin
-    .from('debts').select('*').order('created_at')
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-
-  const payments = await fetchAllRows<any>('transactions', 'id, description, amount, date, type', (q) =>
-    q.eq('category', 'Debt Repayment'))
-
-  interface PayItem { id: string; date: string; amount: number; type: string; description: string | null }
-  const byDesc = new Map<string, { paid: number; count: number; last: string; items: PayItem[] }>()
-  for (const p of payments ?? []) {
-    const k = norm(p.description)
-    const cur = byDesc.get(k) || { paid: 0, count: 0, last: '', items: [] }
-    cur.paid += Number(p.amount) || 0
-    cur.count += 1
-    if ((p.date as string) > cur.last) cur.last = p.date as string
-    cur.items.push({ id: p.id as string, date: p.date as string, amount: Number(p.amount) || 0, type: (p.type as string) || 'expense', description: (p.description as string) ?? null })
-    byDesc.set(k, cur)
+  try {
+    const rows = await loadUnifiedDebts()
+    return NextResponse.json(rows, noStore)
+  } catch (e: any) {
+    return NextResponse.json({ error: e.message || 'Failed to load debts' }, { status: 500 })
   }
-
-  return NextResponse.json((debts ?? []).map((d) => {
-    const m = byDesc.get(norm(d.name)) || { paid: 0, count: 0, last: '', items: [] }
-    return {
-      id: d.id,
-      name: d.name,
-      amount: Number(d.amount),
-      paid: Math.round(m.paid * 100) / 100,
-      remaining: Math.max(0, Math.round((Number(d.amount) - m.paid) * 100) / 100),
-      payments: m.count,
-      lastPayment: m.last || null,
-      // newest-first payment history (dates + amounts) for the expandable row
-      history: m.items.slice().sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)),
-    }
-  }), noStore)
 }
 
 // POST /api/debts  { name, amount }
@@ -68,37 +40,65 @@ export async function POST(req: NextRequest) {
   return NextResponse.json({ ok: true }, { status: 201 })
 }
 
-// PATCH /api/debts  { id, name?, amount? }
+// PATCH /api/debts  { id, name?, amount?, reconcile_remaining? }
 export async function PATCH(req: NextRequest) {
-  const { id, name, amount } = await req.json().catch(() => ({}))
+  const { id, name, amount, reconcile_remaining } = await req.json().catch(() => ({}))
   if (!id) return NextResponse.json({ error: 'id required' }, { status: 400 })
+
+  const { data: existing } = await supabaseAdmin.from('debts').select('id, name, amount').eq('id', id).maybeSingle()
+  if (!existing) return NextResponse.json({ error: 'Debt not found' }, { status: 404 })
 
   const patch: Record<string, unknown> = {}
   if (name?.trim()) patch.name = name.trim()
   if (amount != null && !isNaN(Number(amount)) && Number(amount) > 0) patch.amount = Number(amount)
-  if (Object.keys(patch).length === 0) return NextResponse.json({ error: 'Nothing to update' }, { status: 400 })
 
-  const { data: existing } = await supabaseAdmin.from('debts').select('id, name').eq('id', id).maybeSingle()
-  if (!existing) return NextResponse.json({ error: 'Debt not found' }, { status: 404 })
+  // Reconcile actual balance (e.g. Wealthsimple Margin monthly interest drift) without losing history
+  if (reconcile_remaining != null && !isNaN(Number(reconcile_remaining)) && Number(reconcile_remaining) >= 0) {
+    const unified = await loadUnifiedDebts()
+    const row = unified.find((d) => d.id === id)
+    const paid = row ? row.paid : 0
+    patch.amount = Math.max(0.01, round2(paid + Number(reconcile_remaining)))
+  }
+
+  if (Object.keys(patch).length === 0) return NextResponse.json({ error: 'Nothing to update' }, { status: 400 })
 
   const { error } = await supabaseAdmin.from('debts').update(patch).eq('id', id)
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 
-  // Cascade rename so past repayments and linked plan/bill rows stay attached.
+  // Cascade rename across transactions, legacy budgets/bills, and 2027 allocations
   if (typeof patch.name === 'string' && patch.name !== existing.name) {
     const newName = patch.name
-    const oldNorm = norm(existing.name)
+    const oldNorm = normKey(existing.name)
     const pays = await fetchAllRows<{ id: string; description: string | null }>(
       'transactions',
       'id, description',
       (q) => q.eq('category', 'Debt Repayment'),
     )
-    const ids = pays.filter((p) => norm(p.description) === oldNorm).map((p) => p.id)
+    const ids = pays.filter((p) => normKey(p.description) === oldNorm).map((p) => p.id)
     for (let i = 0; i < ids.length; i += 200) {
       await supabaseAdmin.from('transactions').update({ description: newName }).in('id', ids.slice(i, i + 200))
     }
-    await supabaseAdmin.from('budgets').update({ debt_name: newName }).eq('debt_name', existing.name)
-    await supabaseAdmin.from('bills').update({ debt_name: newName }).eq('debt_name', existing.name)
+    await Promise.all([
+      supabaseAdmin.from('budgets').update({ debt_name: newName }).eq('debt_name', existing.name),
+      supabaseAdmin.from('bills').update({ debt_name: newName }).eq('debt_name', existing.name),
+      supabaseAdmin.from('allocation_plan_items').update({ linked_debt_name: newName }).eq('linked_debt_name', existing.name),
+    ])
+    // Also rename matching transfer rows inside payday_runs JSONB
+    const { data: runs } = await supabaseAdmin.from('payday_runs').select('id, transfers')
+    for (const r of runs ?? []) {
+      if (!Array.isArray(r.transfers)) continue
+      let changed = false
+      const updated = r.transfers.map((t: any) => {
+        if (t?.debt_name && normKey(t.debt_name) === oldNorm) {
+          changed = true
+          return { ...t, debt_name: newName, name: t.name === existing.name ? newName : t.name }
+        }
+        return t
+      })
+      if (changed) {
+        await supabaseAdmin.from('payday_runs').update({ transfers: updated }).eq('id', r.id)
+      }
+    }
   }
   return NextResponse.json({ ok: true })
 }

@@ -140,13 +140,13 @@ export default function UpcomingBills() {
   return (
     <div className="card">
       {/* Header taps to Bills only when there's no coverage card to carry the tap */}
-      {cycle || accountSeg ? header : <a href="/dashboard" onClick={() => goBills(activeId)} style={{ textDecoration: 'none', color: 'inherit', display: 'block' }}>{header}</a>}
+      {cycle || accountSeg ? header : <a href="/payday?view=reserves" onClick={() => goBills(activeId)} style={{ textDecoration: 'none', color: 'inherit', display: 'block' }}>{header}</a>}
 
       {/* The same two numbers the Bills tab shows, in the same words: what the balance
          reaches, and what to deposit. Home states the position; the Bills tab has the
          per-bill detail, so the list of bills you can't act on here isn't repeated. */}
       {cycle ? (
-        <a href="/dashboard" onClick={() => goBills(activeId)}
+        <a href="/payday?view=reserves" onClick={() => goBills(activeId)}
           style={{ display: 'flex', gap: 10, marginTop: 12, textDecoration: 'none', color: 'inherit' }}>
           <div style={{ flex: 1, padding: '10px 12px', borderRadius: 'var(--radius-md)', background: 'var(--income-soft)' }}>
             <div style={{ fontSize: 'var(--fs-2xs)', fontWeight: 700, letterSpacing: '0.05em', textTransform: 'uppercase', color: 'var(--income)' }}>You have</div>
@@ -183,7 +183,7 @@ export default function UpcomingBills() {
         )
       )}
 
-      <a href="/dashboard" onClick={() => goBills(activeId)}
+      <a href="/payday?view=reserves" onClick={() => goBills(activeId)}
         style={{ display: 'block', textAlign: 'center', marginTop: 11, fontSize: 'var(--fs-xs)', fontWeight: 700, color: 'var(--accent)', textDecoration: 'none' }}>
         See all {rows.length} bill{rows.length === 1 ? '' : 's'} ›
       </a>

@@ -3,10 +3,11 @@
 import { useEffect, useState, useCallback } from 'react'
 import { Plus, Pencil, Trash2, ChevronDown, CheckCircle2 } from 'lucide-react'
 import { getJSON, cachedValue } from '@/lib/fresh'
+import { monthShortLabel } from '@/lib/allocations'
 import { useConfirm, useToast } from './Feedback'
 import EditTransactionModal from './EditTransactionModal'
 
-interface Payment { id: string; date: string; amount: number; type: string; description: string | null }
+interface Payment { id: string; date: string; amount: number; type: string; description: string | null; source?: 'transaction' | 'allocation' }
 interface Debt {
   id: string
   name: string
@@ -43,18 +44,47 @@ export default function DebtManager() {
   const [showPaid, setShowPaid] = useState(false) // paid-off debts stay tucked away behind "Show N paid off"
   const [expanded, setExpanded] = useState<string | null>(null) // which debt's payment history is open
   const [editTx, setEditTx] = useState<Payment | null>(null)     // a payment being edited
+  const [payoffByDebt, setPayoffByDebt] = useState<Record<string, string>>({})
+  const [reconciling, setReconciling] = useState<string | null>(null)
+  const [reconcileVal, setReconcileVal] = useState('')
 
   const load = useCallback(async () => {
-    const d = await getJSON('/api/debts').catch(() => [])
+    const [d, a] = await Promise.all([
+      getJSON('/api/debts').catch(() => []),
+      getJSON('/api/allocations').catch(() => null),
+    ])
     if (Array.isArray(d)) setDebts(d)
+    if (a?.debtProjection?.debts) {
+      const m: Record<string, string> = {}
+      for (const row of a.debtProjection.debts) {
+        if (row.payoff_month) m[String(row.name).trim().toLowerCase()] = row.payoff_month
+      }
+      setPayoffByDebt(m)
+    }
     setLoading(false)
   }, [])
 
   useEffect(() => {
     load()
     window.addEventListener('transaction-added', load)
-    return () => window.removeEventListener('transaction-added', load)
+    window.addEventListener('allocation-updated', load)
+    return () => {
+      window.removeEventListener('transaction-added', load)
+      window.removeEventListener('allocation-updated', load)
+    }
   }, [load])
+
+  const submitReconcile = async (d: Debt) => {
+    const v = parseFloat(reconcileVal)
+    if (isNaN(v) || v < 0) { toast('Enter the actual remaining balance (0 or more).'); return }
+    const ok = await call('PATCH', { id: d.id, reconcile_remaining: v })
+    if (ok) {
+      setReconciling(null)
+      toast(`Reconciled ${d.name} to ${money2(v)}.`)
+      window.dispatchEvent(new CustomEvent('allocation-updated'))
+      window.dispatchEvent(new CustomEvent('transaction-added'))
+    }
+  }
 
   const call = async (method: string, body?: any, qs = '') => {
     setBusy(true)
@@ -98,21 +128,44 @@ export default function DebtManager() {
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: done && !open ? 0 : 8 }}>
           <button onClick={() => hasHistory && setExpanded(open ? null : d.id)} aria-expanded={open}
             aria-label={open ? `Hide ${d.name} payments` : `Show ${d.name} payments`}
-            style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: 1, background: 'transparent', border: 'none', padding: 0, font: 'inherit', color: 'inherit', cursor: hasHistory ? 'pointer' : 'default', textAlign: 'left' }}>
+            style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: 1, background: 'transparent', border: 'none', padding: 0, font: 'inherit', color: 'inherit', cursor: hasHistory ? 'pointer' : 'default', textAlign: 'left', flexWrap: 'wrap' }}>
             <span style={{ fontWeight: 600, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {d.name} {done && <CheckCircle2 size={14} color="var(--income)" style={{ verticalAlign: -2 }} />}
             </span>
+            {!done && payoffByDebt[d.name.trim().toLowerCase()] && (
+              <span className="liquid-badge income" style={{ fontSize: 10 }}>
+                ETA {monthShortLabel(payoffByDebt[d.name.trim().toLowerCase()])} {payoffByDebt[d.name.trim().toLowerCase()].slice(0, 4)}
+              </span>
+            )}
           </button>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
             <span style={{ fontWeight: 700, color: done ? 'var(--income)' : 'var(--expense)' }}>
               {done ? 'Paid off' : `${money2(d.remaining)} left`}
             </span>
+            {!done && (
+              <button
+                onClick={() => { setReconciling(reconciling === d.id ? null : d.id); setReconcileVal(String(d.remaining)) }}
+                title="Reconcile actual balance (e.g. accrued interest)"
+                className="chip"
+                style={{ padding: '3px 8px', fontSize: 10, fontFamily: 'inherit' }}
+              >
+                Reconcile
+              </button>
+            )}
             <button onClick={() => { setEditing(d.id); setAdding(false) }} aria-label="Edit debt" title="Edit debt"
               style={{ display: 'inline-flex', padding: 6, borderRadius: 'var(--radius-xs)', border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-muted)', cursor: 'pointer' }}>
               <Pencil size={15} />
             </button>
           </div>
         </div>
+        {reconciling === d.id && (
+          <div className="liquid-well" style={{ marginBottom: 8, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <span style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text-secondary)' }}>Actual balance on lender screen ($):</span>
+            <input style={{ ...inp, width: 130, height: 34 }} type="number" step="0.01" value={reconcileVal} onChange={(e) => setReconcileVal(e.target.value)} />
+            <button className="btn btn-primary" disabled={busy} onClick={() => submitReconcile(d)} style={{ padding: '6px 12px', fontSize: 'var(--fs-xs)' }}>Save</button>
+            <button className="btn btn-secondary" disabled={busy} onClick={() => setReconciling(null)} style={{ padding: '6px 12px', fontSize: 'var(--fs-xs)' }}>Cancel</button>
+          </div>
+        )}
         {!done && (
           <div style={{ height: 10, borderRadius: 'var(--radius-pill)', background: 'var(--kpi-bg)', border: '1px solid var(--border)', overflow: 'hidden', marginBottom: 6 }}>
             <div style={{ width: `${pct}%`, height: '100%', borderRadius: 'var(--radius-pill)', transition: 'width .6s ease', background: 'linear-gradient(90deg, var(--savings), var(--income))' }} />
@@ -130,14 +183,18 @@ export default function DebtManager() {
           <div style={{ marginTop: 10, background: 'var(--kpi-bg)', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', padding: '4px 12px' }}>
             {d.history.map((p) => (
               <div key={p.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '9px 0', borderBottom: '1px solid var(--border)' }}>
-                <span style={{ fontSize: 'var(--fs-base)', color: 'var(--text-secondary)', fontVariantNumeric: 'tabular-nums' }}>{fmtDate(p.date)}</span>
+                <span style={{ fontSize: 'var(--fs-base)', color: 'var(--text-secondary)', fontVariantNumeric: 'tabular-nums' }}>
+                  {fmtDate(p.date)}{p.source === 'allocation' ? ' · Payday' : ''}
+                </span>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
                   <span style={{ fontSize: 'var(--fs-base)', fontWeight: 600, color: 'var(--income)', fontVariantNumeric: 'tabular-nums' }}>{money2(p.amount)}</span>
-                  <button onClick={() => setEditTx(p)} aria-label="Edit payment" title="Edit payment"
-                    style={{ display: 'inline-flex', padding: 5, borderRadius: 'var(--radius-xs)', border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-muted)', cursor: 'pointer' }}><Pencil size={13} /></button>
-                  <button onClick={() => confirm({ title: 'Delete this payment?', message: 'Removes the transaction; the debt total updates.', run: async () => { const res = await fetch(`/api/transactions?id=${p.id}`, { method: 'DELETE' }); if (res.ok) { window.dispatchEvent(new CustomEvent('transaction-added')); load() } else toast('Could not delete.') } })}
-                    aria-label="Delete payment" title="Delete payment"
-                    style={{ display: 'inline-flex', padding: 5, borderRadius: 'var(--radius-xs)', border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-muted)', cursor: 'pointer' }}><Trash2 size={13} /></button>
+                  {p.source !== 'allocation' && (<>
+                    <button onClick={() => setEditTx(p)} aria-label="Edit payment" title="Edit payment"
+                      style={{ display: 'inline-flex', padding: 5, borderRadius: 'var(--radius-xs)', border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-muted)', cursor: 'pointer' }}><Pencil size={13} /></button>
+                    <button onClick={() => confirm({ title: 'Delete this payment?', message: 'Removes the transaction; the debt total updates.', run: async () => { const res = await fetch(`/api/transactions?id=${p.id}`, { method: 'DELETE' }); if (res.ok) { window.dispatchEvent(new CustomEvent('transaction-added')); load() } else toast('Could not delete.') } })}
+                      aria-label="Delete payment" title="Delete payment"
+                      style={{ display: 'inline-flex', padding: 5, borderRadius: 'var(--radius-xs)', border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-muted)', cursor: 'pointer' }}><Trash2 size={13} /></button>
+                  </>)}
                 </div>
               </div>
             ))}

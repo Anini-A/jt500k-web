@@ -518,27 +518,45 @@ a:hover {
   min-height: 100dvh;
 }
 
-/* One soft light source, nothing else. The four-hue version (blue/green/violet borrowed
-   from another site's aurora, plus a grey horizon) was retired — it read as decoration,
-   not depth, and fought the clear-glass material for attention. This is the app's own
-   accent colour only, off-centre and high, fading out well before the mid-page — most
-   of the canvas stays flat --page-plane so glass has a calm field to sit on. */
+/* Multi-lobe ambient aurora canvas — subtle sapphire, emerald-teal & soft indigo
+   light pools so Liquid Glass surfaces genuinely refract depth and colour in both
+   light and dark modes, while keeping typography crisp and calm. */
 .bg-aurora::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -2;
+  pointer-events: none;
+  background:
+    radial-gradient(960px 640px at 14% -8%, rgba(42, 120, 214, 0.22), transparent 64%),
+    radial-gradient(840px 580px at 88% 8%, rgba(27, 175, 122, 0.16), transparent 62%),
+    radial-gradient(900px 640px at 62% 96%, rgba(99, 102, 241, 0.14), transparent 64%),
+    radial-gradient(720px 520px at 8% 72%, rgba(56, 189, 248, 0.10), transparent 66%);
+  background-color: var(--page-plane);
+}
+
+.bg-aurora::after {
   content: "";
   position: fixed;
   inset: 0;
   z-index: -1;
   pointer-events: none;
   background:
-    radial-gradient(1100px 680px at 20% -10%, rgba(42, 120, 214, 0.16), transparent 68%);
-  background-color: var(--page-plane);
+    linear-gradient(180deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0) 28%),
+    radial-gradient(circle at 50% 0%, rgba(255, 255, 255, 0.16), transparent 55%);
 }
 
 @media (prefers-color-scheme: dark) {
   .bg-aurora::before {
     background:
-      radial-gradient(1100px 680px at 20% -10%, rgba(57, 135, 229, 0.22), transparent 68%);
+      radial-gradient(980px 680px at 16% -6%, rgba(57, 135, 229, 0.28), transparent 62%),
+      radial-gradient(860px 580px at 86% 10%, rgba(25, 158, 112, 0.20), transparent 60%),
+      radial-gradient(960px 680px at 64% 96%, rgba(129, 140, 248, 0.18), transparent 64%),
+      radial-gradient(700px 500px at 6% 74%, rgba(14, 165, 233, 0.12), transparent 64%);
     background-color: var(--page-plane);
+  }
+  .bg-aurora::after {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.04) 0%, transparent 28%);
   }
 }
 
@@ -888,20 +906,203 @@ header.top h1 {
   }
 }
 
-/* A card is CONTENT, and content does not float. Cards sit in a column on the page
-   ground with nothing behind them but that ground, so a refractive material had
-   nothing to refract — blurring a flat colour returns that flat colour, which is
-   why glass cards read as white panels however hard the material was pushed.
-   They are a plain lit surface now; the glass moved to the layers that genuinely
-   float over scrolling content (the nav, the header pill, sheets). */
+/* Unified Liquid Glass card surface — upgrades every card across the app with
+   subtle refractive translucency, top specular edge highlight, and soft lift. */
 .card {
+  position: relative;
   border-radius: var(--radius-2xl);
   padding: 20px;
   display: flex;
   flex-direction: column;
-  background: var(--surface-1);
-  border: 1px solid var(--border);
-  box-shadow: 0 1px 2px rgba(20, 22, 26, 0.04), 0 6px 18px -10px rgba(20, 22, 26, 0.10);
+  background:
+    var(--glass-specular),
+    color-mix(in srgb, var(--surface-1) 74%, transparent);
+  background-repeat: no-repeat;
+  background-size: 100% 96px, 100% 100%;
+  -webkit-backdrop-filter: blur(24px) saturate(190%);
+  backdrop-filter: blur(24px) saturate(190%);
+  border: 1px solid color-mix(in srgb, var(--glass-border) 75%, var(--border));
+  box-shadow:
+    0 12px 34px -14px rgba(18, 22, 34, 0.14),
+    0 2px 6px rgba(18, 22, 34, 0.04),
+    inset 0 1px 0 rgba(255, 255, 255, var(--lip-top)),
+    inset 0 -1px 0 rgba(255, 255, 255, calc(var(--lip-bottom) * 0.65));
+}
+
+@media (prefers-color-scheme: dark) {
+  .card {
+    background:
+      var(--glass-specular),
+      color-mix(in srgb, var(--surface-1) 66%, transparent);
+    background-repeat: no-repeat;
+    background-size: 100% 96px, 100% 100%;
+    box-shadow:
+      0 14px 40px -12px rgba(0, 0, 0, 0.55),
+      inset 0 1px 0 rgba(255, 255, 255, var(--lip-top)),
+      inset 0 -1px 0 rgba(255, 255, 255, calc(var(--lip-bottom) * 0.5));
+  }
+}
+
+/* Hero Liquid Glass panel — even clearer refractive body with full 4-edge lit bevel */
+.liquid-card {
+  position: relative;
+  border-radius: var(--radius-2xl);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  background:
+    var(--glass-specular),
+    color-mix(in srgb, var(--surface-1) 56%, transparent);
+  background-repeat: no-repeat;
+  background-size: 100% 110px, 100% 100%;
+  -webkit-backdrop-filter: var(--blur-surface);
+  backdrop-filter: var(--blur-surface);
+  border: none;
+  box-shadow:
+    0 18px 46px -16px rgba(18, 28, 48, 0.20),
+    0 0 0 1px var(--glass-border),
+    inset 0 1.5px 0.5px -0.5px rgba(255, 255, 255, var(--lip-top)),
+    inset 0 -1.5px 0.5px -0.5px rgba(255, 255, 255, var(--lip-bottom)),
+    inset 1.5px 0 1px -1px rgba(255, 255, 255, var(--lip-side)),
+    inset -1.5px 0 1px -1px rgba(255, 255, 255, var(--lip-side)),
+    inset 0 22px 28px -24px rgba(255, 255, 255, var(--lip-top)),
+    inset 0 -22px 28px -24px var(--glass-underlight);
+}
+
+.liquid-well {
+  border-radius: var(--radius-lg);
+  padding: 12px 14px;
+  background: color-mix(in srgb, var(--kpi-bg) 72%, transparent);
+  border: 1px solid color-mix(in srgb, var(--glass-border) 55%, var(--border));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, calc(var(--lip-top) * 0.45));
+}
+
+.liquid-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--glass-specular), color-mix(in srgb, var(--seg-track) 88%, var(--glass-bg));
+  background-repeat: no-repeat;
+  -webkit-backdrop-filter: var(--blur-bar);
+  backdrop-filter: var(--blur-bar);
+  border: 1px solid color-mix(in srgb, var(--glass-border) 68%, var(--border));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, calc(var(--lip-top) * 0.5));
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.liquid-seg::-webkit-scrollbar { display: none; }
+.liquid-seg button {
+  flex: 0 0 auto;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  padding: 7px 14px;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+}
+.liquid-seg button:hover { color: var(--text-primary); }
+.liquid-seg button.active {
+  background: var(--glass-specular), color-mix(in srgb, var(--surface-1) 88%, transparent);
+  background-repeat: no-repeat;
+  color: var(--accent-ink);
+  font-weight: 700;
+  border: 1px solid var(--glass-border);
+  box-shadow:
+    0 3px 10px color-mix(in srgb, var(--accent) 18%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+
+.liquid-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 11px 18px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--savings) 78%, var(--accent)));
+  color: #fff;
+  font: inherit;
+  font-size: var(--fs-base);
+  font-weight: 700;
+  cursor: pointer;
+  text-decoration: none;
+  box-shadow:
+    0 8px 24px -8px color-mix(in srgb, var(--accent) 55%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  transition: transform 0.15s ease, box-shadow 0.2s ease, opacity 0.15s ease;
+}
+.liquid-cta:hover { transform: translateY(-1px); text-decoration: none; }
+.liquid-cta:active { transform: scale(0.98); }
+.liquid-cta:disabled { opacity: 0.55; cursor: not-allowed; transform: none; }
+.liquid-cta.emerald {
+  background: linear-gradient(135deg, var(--income), #0f8a5f);
+  box-shadow:
+    0 8px 24px -8px color-mix(in srgb, var(--income) 55%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+.liquid-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+.liquid-badge.accent { background: var(--accent-soft); color: var(--accent-ink); }
+.liquid-badge.income { background: var(--income-soft); color: var(--income-ink); }
+.liquid-badge.warning { background: var(--warning-soft); color: var(--warning-ink); }
+.liquid-badge.expense { background: var(--expense-soft); color: var(--expense-ink); }
+.liquid-badge.savings { background: var(--savings-soft); color: var(--savings-ink); }
+.liquid-badge.neutral { background: var(--kpi-bg); color: var(--text-secondary); border: 1px solid var(--border); }
+
+.bucket-tile {
+  position: relative;
+  border-radius: var(--radius-xl);
+  padding: 14px 16px;
+  background:
+    var(--glass-specular),
+    color-mix(in srgb, var(--surface-1) 66%, transparent);
+  background-repeat: no-repeat;
+  background-size: 100% 64px, 100% 100%;
+  -webkit-backdrop-filter: var(--blur-bar);
+  backdrop-filter: var(--blur-bar);
+  border: 1px solid color-mix(in srgb, var(--glass-border) 72%, var(--border));
+  box-shadow:
+    0 6px 20px -10px rgba(18, 22, 34, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, var(--lip-top));
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+}
+.bucket-tile.checked {
+  border-color: color-mix(in srgb, var(--income) 60%, var(--glass-border));
+  background:
+    var(--glass-specular),
+    color-mix(in srgb, var(--income-soft) 36%, var(--surface-1));
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .card, .liquid-card, .liquid-well, .liquid-seg, .bucket-tile {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: var(--surface-1);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+    border: 1px solid var(--border);
+  }
 }
 
 
@@ -1413,15 +1614,12 @@ header.top h1 {
    own beside it. The wrapper only positions them — the glass lives on each piece. */
 .bottom-nav {
   display: none;
-  /* Set apart rather than centred as one clump, so the sections capsule and the AI
-     button read as two separate things — but held in from the screen edges, not pinned
-     to them. */
   position: fixed;
-  left: calc(52px + env(safe-area-inset-left, 0px));
-  right: calc(52px + env(safe-area-inset-right, 0px));
-  bottom: max(4px, calc(env(safe-area-inset-bottom, 0px) - 12px));
+  left: calc(14px + env(safe-area-inset-left, 0px));
+  right: calc(14px + env(safe-area-inset-right, 0px));
+  bottom: max(10px, calc(env(safe-area-inset-bottom, 0px) - 6px));
   z-index: 90; gap: 10px; align-items: center; justify-content: space-between;
-  pointer-events: none;   /* the gap between the pieces isn't a target */
+  pointer-events: none;
 }
 /* A dedicated "guaranteed colour" glow used to sit here, anchored behind the bar at
    0.4 alpha — that's the blue wash/halo the bar was showing above and around itself.
@@ -1450,28 +1648,58 @@ header.top h1 {
     inset 0 -18px 22px -20px var(--glass-underlight);
 }
 .nav-pill {
-  display: flex; align-items: center; gap: 6px;
-  padding: 4px 10px;
-  border-radius: var(--radius-pill);  /* full capsule */
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: var(--radius-pill);
 }
 .nav-pill button {
-  width: 54px; height: 40px; display: inline-flex; align-items: center; justify-content: center;
-  border: none; background: transparent; cursor: pointer; color: var(--text-secondary);
-  border-radius: var(--radius-pill); transition: color .15s ease, background .18s ease, box-shadow .2s ease, transform .1s ease;
+  width: 100%;
+  height: 48px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  color: var(--text-secondary);
+  font-family: inherit;
+  border-radius: var(--radius-pill);
+  transition: color .15s ease, background .18s ease, box-shadow .2s ease, transform .1s ease;
+}
+.nav-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1;
 }
 /* active = a raised liquid-glass chip (specular + sheen + inner rim), not a solid colour */
 .nav-pill button.active {
   color: var(--accent);
-  background: var(--glass-specular), color-mix(in srgb, var(--surface-1) 80%, transparent);
+  background: var(--glass-specular), color-mix(in srgb, var(--surface-1) 82%, transparent);
   background-repeat: no-repeat;
   border: 1px solid var(--glass-border);
-  box-shadow: 0 3px 10px color-mix(in srgb, var(--accent) 16%, transparent), var(--glass-sheen), var(--glass-rim), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  box-shadow: 0 3px 10px color-mix(in srgb, var(--accent) 18%, transparent), var(--glass-sheen), var(--glass-rim), inset 0 1px 0 rgba(255, 255, 255, 0.6);
 }
-/* 48px = the pill's own height (40px button + 4px padding each side), so they line up */
 .nav-fab {
-  width: 48px; height: 48px; flex-shrink: 0;
+  width: 56px; height: 56px; flex-shrink: 0;
   display: inline-flex; align-items: center; justify-content: center;
-  border-radius: 50%; cursor: pointer; color: var(--text-secondary); padding: 0;
+  border-radius: 50%; cursor: pointer; color: #fff; padding: 0;
+  background:
+    linear-gradient(140deg,
+      color-mix(in srgb, var(--accent) 92%, transparent) 0%,
+      color-mix(in srgb, var(--savings) 86%, transparent) 55%,
+      color-mix(in srgb, var(--income) 82%, transparent) 100%);
+  box-shadow:
+    0 10px 28px -6px color-mix(in srgb, var(--accent) 48%, transparent),
+    0 0 0 1px rgba(255, 255, 255, 0.35),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.5);
   transition: color .15s ease, transform .1s ease;
 }
 .nav-pill button:active, .nav-fab:active { transform: scale(0.92); }

@@ -5,6 +5,19 @@ import { projectCycle } from '@/lib/billRunway'
 import { serverToday } from '@/lib/date'
 import { geminiModels } from '@/lib/gemini'
 import { yahooTicker } from '@/lib/tickers'
+import { loadUnifiedDebts } from '@/lib/debtMath'
+import {
+  ALLOCATION_START_MONTH,
+  HISTORY_CUTOVER_DATE,
+  addMonthsYM,
+  computeCycleProposal,
+  computeRespLifetime,
+  generateMonthCycles,
+  pickUpNextCycle,
+  projectDebtPayoff,
+  type AllocationPlanItem,
+  type AllocationStream,
+} from '@/lib/allocations'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 30
@@ -137,19 +150,24 @@ async function buildContext(clientDate?: string) {
   const { data: manual } = await supabaseAdmin.from('manual_assets').select('owner, name, kind, value_cad')
   const holdingsValue = (holds ?? []).reduce((s, h) => s + Number(h.market_value_cad), 0)
   const cashValue = (manual ?? []).reduce((s, a) => s + Number(a.value_cad), 0)
+  const unifiedDebts = await loadUnifiedDebts().catch(() => [] as any[])
   const { data: debts } = await supabaseAdmin.from('debts').select('id, name, amount')
-  const pays = await fetchAllRows<any>('transactions', 'date, description, amount', (q) => q.eq('category', 'Debt Repayment'))
+  const pays = await fetchAllRows<any>('transactions', 'date, description, amount', (q) => q.eq('category', 'Debt Repayment').lte('date', HISTORY_CUTOVER_DATE))
   const paidByName = new Map<string, number>()
   for (const p of pays ?? []) paidByName.set(norm(p.description), (paidByName.get(norm(p.description)) || 0) + Number(p.amount))
   const payList = [...(pays ?? [])].sort((a, b) => (a.date < b.date ? 1 : -1))
     .map((p) => `  - ${p.date} · ${p.description ?? '—'} · ${money(Number(p.amount))}`).join('\n')
-  const debtRemainingOf = (d: any) => Math.max(0, Number(d.amount) - (paidByName.get(norm(d.name)) || 0))
+  const debtRemainingOf = (d: any) => {
+    const u = unifiedDebts.find((x: any) => x.id === d.id)
+    return u ? Number(u.remaining) : Math.max(0, Number(d.amount) - (paidByName.get(norm(d.name)) || 0))
+  }
   const debtsRemaining = (debts ?? []).reduce((s, d) => s + debtRemainingOf(d), 0)
   const netWorth = holdingsValue + cashValue - debtsRemaining
 
   // goal amount (defaults to 500K)
-  const { data: hh } = await supabaseAdmin.from('households').select('goal_amount').order('created_at').limit(1).maybeSingle()
+  const { data: hh } = await supabaseAdmin.from('households').select('goal_amount, allocation_phase').order('created_at').limit(1).maybeSingle()
   const goal = Number(hh?.goal_amount) || 500000
+  const allocPhase = hh?.allocation_phase === 'phase2' ? 'phase2' : 'phase1'
 
   // reference data so the assistant can act with valid names / ids
   const { data: cats } = await supabaseAdmin.from('categories').select('name, type')
@@ -293,6 +311,54 @@ ${blocks}`
   const thisM = nowD.toLocaleString('en', { month: 'long', year: 'numeric' })
   const lastM = new Date(nowD.getFullYear(), nowD.getMonth() - 1, 1).toLocaleString('en', { month: 'long', year: 'numeric' })
 
+  // 2027 Allocation-First System context
+  let allocationSection = ''
+  try {
+    const [streamsRes, itemsRes, runsRes, fundsRes, entriesRes] = await Promise.all([
+      supabaseAdmin.from('allocation_streams').select('*').eq('active', true).order('sort'),
+      supabaseAdmin.from('allocation_plan_items').select('*').eq('active', true).order('sort'),
+      supabaseAdmin.from('payday_runs').select('*').eq('status', 'funded').gte('month', ALLOCATION_START_MONTH),
+      supabaseAdmin.from('sinking_funds').select('id, name, target_amount, starting_balance'),
+      supabaseAdmin.from('reserve_entries').select('fund_id, kind, amount'),
+    ])
+    const streams: AllocationStream[] = (streamsRes.data ?? []).map((s: any) => ({ ...s, default_amount: Number(s.default_amount) || 0 }))
+    const items: AllocationPlanItem[] = (itemsRes.data ?? []).map((p: any) => ({
+      ...p,
+      monthly_amount: Number(p.monthly_amount) || 0,
+      cycle_1_amount: p.cycle_1_amount != null ? Number(p.cycle_1_amount) : null,
+    }))
+    const runs = runsRes.data ?? []
+    const fundedKeys = new Set(runs.map((r: any) => `${r.month}:${r.cycle_key}`))
+    const startM = todayStr.slice(0, 7) < ALLOCATION_START_MONTH ? ALLOCATION_START_MONTH : todayStr.slice(0, 7)
+    const cycs = [...generateMonthCycles(startM, streams), ...generateMonthCycles(addMonthsYM(startM, 1), streams)]
+    const upNext = pickUpNextCycle(todayStr, cycs, fundedKeys)
+    const debtBals = (debts ?? []).map((d) => ({ name: d.name as string, remaining: debtRemainingOf(d) })).filter((d) => d.remaining > 0.009)
+    const proj = projectDebtPayoff({ startMonth: startM, streams, planItems: items, debts: debtBals, fundedRuns: runs })
+    const prop = upNext ? computeCycleProposal({ cycle: upNext, actualIncome: upNext.default_amount, planItems: items, phase: allocPhase, debts: debtBals }) : null
+
+    const respTx = txns.filter((t: any) => t.category === 'AN Saving' && t.type === 'savings' && t.date <= HISTORY_CUTOVER_DATE)
+      .reduce((s: number, t: any) => s + (Number(t.amount) || 0), 0)
+    const respAlloc = runs.reduce((s: number, r: any) => s + ((r.transfers || []) as any[]).filter((t) => t.registered_slot === 'Noah:RESP').reduce((a, t) => a + (Number(t.amount) || 0), 0), 0)
+    const respLife = computeRespLifetime({ lifetimeContributed: respTx + respAlloc, currentYear: Math.max(Number(todayStr.slice(0, 4)), 2026), startYear: 2024, monthlyContribution: 334.67 })
+
+    const balByFund = new Map<string, number>()
+    for (const e of entriesRes.data ?? []) {
+      balByFund.set(e.fund_id, (balByFund.get(e.fund_id) || 0) + (e.kind === 'spend' ? -Number(e.amount) : Number(e.amount)))
+    }
+    const fundLines = (fundsRes.data ?? []).map((f: any) => `  - ${f.name}: ${money((Number(f.starting_balance) || 0) + (balByFund.get(f.id) || 0))} / ${money(Number(f.target_amount) || 0)}`).join('\n')
+
+    allocationSection = `
+
+ALLOCATION-FIRST SYSTEM (starting 2027-01 — replaces manual daily transaction logging!):
+- Active Phase: ${allocPhase === 'phase1' ? 'Phase 1 (Debt Attack: Henriette pays RBC Loan + JH Margin Snowball)' : 'Phase 2 (Wealth Surge: TFSAs + Travel + Emergency HISA)'}
+- Streams: Jean semi-monthly (~$2,800 × 2 covers Core Living, Emergency Buffer is the flex remainder valve) · Henriette biweekly ($1,957.02 every 14 days from Dec 24, 2026 — bonus 3-paycheque months in ${proj.bonus_months_in_year.join(', ')}) · Option B CCB ($334.67/mo -> 100% Noah RESP)
+- Non-Mortgage Debt-Free ETA: ${proj.debt_free_month || 'Already debt-free!'} (${proj.total_remaining > 0 ? `${money(proj.total_remaining)} left` : '$0 left'}; frees ${money(proj.monthly_unlocked)}/mo)
+${upNext && prop ? `- UP NEXT PAYDAY: ${upNext.month} ${upNext.label} on ${upNext.pay_date} (default pay ${money(upNext.default_amount)})\n  Transfers: ${prop.buckets.map((b) => `${b.bucket} ${money(b.amount)}`).join(' · ')}` : ''}
+- Noah RESP Lifetime Cap (Option B): ${money(respLife.lifetime_contributed)} / $50,000 lifetime (${money(respLife.unmatched_used)} of $14,000 unmatched cushion used; dial back to $208.33/mo by ${respLife.dial_back_year ?? 'N/A'} to capture all $7,200 lifetime CESG grants)
+- Reserves (Sinking Funds):
+${fundLines || '  (none)'}`
+  } catch { /* non-fatal */ }
+
   return `Today is ${todayStr}. "This month" = ${thisM}; "last month" = ${lastM}. Use these exactly when the user says this/last month. The user is tracking their finances toward a ${money(goal)} goal ("Journey to 500K"). All amounts are in CAD.
 
 ⭐ THE GOAL METRIC IS NET WORTH, NOT the savings-contributions total. "Progress to the goal" = net worth ÷ goal. Do NOT use the "total saved/invested" figure below as progress toward the goal.
@@ -300,7 +366,7 @@ ${blocks}`
 NET WORTH (current) = ${money(netWorth)}  →  ${Math.round((netWorth / goal) * 100)}% of the ${money(goal)} goal
 - Investments (Wealthsimple holdings): ${money(holdingsValue)}
 - Cash & other assets: ${money(cashValue)}
-- Debts remaining (subtracted): ${money(debtsRemaining)}
+- Debts remaining (subtracted): ${money(debtsRemaining)}${allocationSection}
 
 TRACKED DEBTS (the Debts tracker — use the id to edit/delete a debt):
 ${debtList || '  (none)'}

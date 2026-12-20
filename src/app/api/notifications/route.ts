@@ -4,6 +4,14 @@ import { fetchAllRows } from '@/lib/fetchAll'
 import { projectCycle } from '@/lib/billRunway'
 import { serverToday, ymd } from '@/lib/date'
 import { findStaleDebtLinks } from '@/lib/debtRollover'
+import { loadUnifiedDebts } from '@/lib/debtMath'
+import {
+  ALLOCATION_START_MONTH,
+  addMonthsYM,
+  generateMonthCycles,
+  pickUpNextCycle,
+  type AllocationStream,
+} from '@/lib/allocations'
 
 export const dynamic = 'force-dynamic'
 export const fetchCache = 'force-no-store'
@@ -25,7 +33,7 @@ interface Notif { id: string; icon: string; title: string; detail: string; sever
 
 // GET /api/notifications — recurring reminders, category trends, over-budget alerts.
 export async function GET() {
-  const [{ data: txAll }, { data: budgetLines }, { data: cats }, { data: prof }, billsRes, billSetRes, dismRes, catBudgetRes, debtRes] = await Promise.all([
+  const [{ data: txAll }, { data: budgetLines }, { data: cats }, { data: prof }, billsRes, billSetRes, dismRes, catBudgetRes, unifiedDebts, streamsRes, runsRes, hhRes] = await Promise.all([
     fetchAllRows<any>('transactions', 'type, amount, date, category, description').then((data) => ({ data })),
     supabaseAdmin.from('budgets').select('id, name, category, amount, debt_name'),
     supabaseAdmin.from('categories').select('name, type'),
@@ -34,18 +42,75 @@ export async function GET() {
     supabaseAdmin.from('bill_accounts').select('*').then((r) => r, () => ({ data: null })),
     supabaseAdmin.from('dismissed_notifs').select('notif_id').then((r) => r, () => ({ data: null })),
     supabaseAdmin.from('category_budgets').select('category, amount').then((r) => r, () => ({ data: null })),
-    supabaseAdmin.from('debts').select('name, amount').then((r) => r, () => ({ data: null })),
+    loadUnifiedDebts().catch(() => []),
+    supabaseAdmin.from('allocation_streams').select('*').eq('active', true).order('sort').then((r) => r, () => ({ data: [] as any[] })),
+    supabaseAdmin.from('payday_runs').select('month, cycle_key, status').eq('status', 'funded').gte('month', ALLOCATION_START_MONTH).then((r) => r, () => ({ data: [] as any[] })),
+    supabaseAdmin.from('households').select('allocation_phase').order('created_at').limit(1).maybeSingle(),
   ])
   const txns = txAll ?? []
   const typeByCat = new Map((cats ?? []).map((c) => [c.name, c.type]))
   const out: Notif[] = []
 
-  // The CURRENT calendar month. Bills are often logged ahead of time, and taking the
-  // furthest-dated row instead would hand the whole alert set to a future month the
-  // moment one October payment is entered — going quiet about the month you're in.
   const todayISO = serverToday()
   const curMonth = todayISO.slice(0, 7)
+  const isAllocationEra = curMonth >= ALLOCATION_START_MONTH
+  const phase = hhRes?.data?.allocation_phase === 'phase2' ? 'phase2' : 'phase1'
+  const streams: AllocationStream[] = (streamsRes?.data ?? []).map((s: any) => ({
+    ...s, default_amount: Number(s.default_amount) || 0,
+  }))
+  const fundedKeys = new Set((runsRes?.data ?? []).map((r: any) => `${r.month}:${r.cycle_key}`))
+  const now = new Date(todayISO + 'T12:00:00')
 
+  // ---- Allocation-First Payday Alerts (active from Dec 25, 2026 onward!) ----
+  if (streams.length && (isAllocationEra || todayISO >= '2026-12-25')) {
+    const startM = curMonth < ALLOCATION_START_MONTH ? ALLOCATION_START_MONTH : curMonth
+    const lookMonths = [startM, addMonthsYM(startM, 1)]
+    const allCycs = lookMonths.flatMap((m) => generateMonthCycles(m, streams))
+    const upNext = pickUpNextCycle(todayISO, allCycs, fundedKeys)
+    if (upNext && !fundedKeys.has(`${upNext.month}:${upNext.cycle_key}`)) {
+      const daysAway = Math.round((Date.parse(upNext.pay_date + 'T00:00:00Z') - Date.parse(todayISO + 'T00:00:00Z')) / 86400000)
+      if (daysAway <= 5) {
+        out.push({
+          id: `payday-ready-${upNext.month}-${upNext.cycle_key}`,
+          icon: '💸',
+          severity: daysAway <= 0 ? 'warn' : 'info',
+          kind: 'action',
+          dismissible: false,
+          title: daysAway <= 0 ? `Payday ready: ${upNext.short_label}` : `Upcoming payday: ${upNext.short_label} (${fmtDay(upNext.pay_date)})`,
+          detail: `${upNext.label} — enter actual pay in Payday & Plan to get your exact transfer split.`,
+        })
+      }
+    }
+    for (const m of lookMonths) {
+      const bonus = generateMonthCycles(m, streams).find((c) => c.is_bonus_paycheque)
+      if (bonus) {
+        out.push({
+          id: `bonus-pay-${m}`,
+          icon: '✨',
+          severity: 'info',
+          kind: 'info',
+          dismissible: true,
+          title: `3-Paycheque bonus month: ${fmtDay(bonus.pay_date)}`,
+          detail: `${bonus.owner} has an extra ~${money(bonus.default_amount)} paycheque in ${m} — 100% accelerates your goal.`,
+        })
+      }
+    }
+    const totalDebtLeft = unifiedDebts.reduce((s, d) => s + d.remaining, 0)
+    if (totalDebtLeft <= 0.009 && phase === 'phase1') {
+      out.push({
+        id: 'phase2-milestone-ready',
+        icon: '🎉',
+        severity: 'info',
+        kind: 'action',
+        dismissible: false,
+        title: 'Debt-free! Ready for Phase 2',
+        detail: 'All non-mortgage debt is $0. Open Payday & Plan to switch Henriette’s stream to TFSAs, Travel & Emergency HISA.',
+      })
+    }
+  }
+
+  // Legacy transaction-based alerts only run before Jan 2027 cutover
+  if (!isAllocationEra) {
   // ---- 1) Over-budget alerts (this month) ----
   const spentThisMonth = new Map<string, number>()
   for (const t of txns) {
@@ -65,7 +130,6 @@ export async function GET() {
   }
 
   // ---- 2) Category spending trends (last complete month vs prior 3-month avg) ----
-  const now = new Date(todayISO + 'T12:00:00')
   const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1)
   const completeMonth = `${prev.getFullYear()}-${String(prev.getMonth() + 1).padStart(2, '0')}`
   const monthCat = new Map<string, Map<string, number>>() // month -> cat -> total
@@ -164,7 +228,7 @@ export async function GET() {
   // A payment counts toward a debt only when its description matches the debt's name, so
   // a typo or a renamed debt silently loses the money. Nothing else surfaces that.
   {
-    const debtNames = new Set((debtRes?.data ?? []).map((d: any) => norm(d.name)))
+    const debtNames = new Set(unifiedDebts.map((d) => norm(d.name)))
     if (debtNames.size) {
       const orphans = txns.filter((t) => t.category === 'Debt Repayment' && (t.date as string).slice(0, 7) === curMonth && !debtNames.has(norm(t.description)))
       const total = orphans.reduce((n, t) => n + Number(t.amount), 0)
@@ -183,16 +247,9 @@ export async function GET() {
         detail: `${unlinked.map((b) => b.name).join(', ')} — pick the debt in \u2795 Add \u2192 Recurring so payments count against a balance.` })
     }
     // flag budget lines / bills still pointing at a debt that is already paid off
-    const paidByDebt = new Map<string, number>()
-    for (const t of txns) {
-      if (t.category === 'Debt Repayment') {
-        const k = norm(t.description)
-        paidByDebt.set(k, (paidByDebt.get(k) || 0) + Number(t.amount))
-      }
-    }
-    const debtBalances = (debtRes?.data ?? []).map((d: any) => ({
-      name: d.name as string,
-      remaining: Math.max(0, Number(d.amount) - (paidByDebt.get(norm(d.name)) || 0)),
+    const debtBalances = unifiedDebts.map((d) => ({
+      name: d.name,
+      remaining: d.remaining,
     }))
     const staleLinks = findStaleDebtLinks(debtBalances, [
       ...(budgetLines ?? []).map((b: any) => ({
@@ -223,6 +280,7 @@ export async function GET() {
       })
     }
   }
+  } // end legacy pre-2027 alerts
 
   // ---- 4) Household to-dos (open estate/insurance items from the profile) ----
   const todoRe = /pending|none yet|not (yet|done|set up|submitted|completed)|to (do|submit|update|complete|sign)|missing|no will|no poa|⚠️/i

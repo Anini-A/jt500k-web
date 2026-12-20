@@ -45,7 +45,7 @@ export default function RootLayout({
       <body>
         <PullToRefresh />
         {children}
-        {/* headless — receives app-wide open events (Home 'to log' card, long-press Settings) */}
+        {/* Headless trigger kept for the Dec 2026 close-out bridge event */}
         <AddTransactionButton trigger={false} />
         <BottomNav />
         <CapacitorInit />

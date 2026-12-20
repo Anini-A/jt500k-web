@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase'
 import { fetchAllRows } from '@/lib/fetchAll'
 import { serverToday } from '@/lib/date'
+import { ALLOCATION_START_MONTH, HISTORY_CUTOVER_DATE, computeRespLifetime, type TransferLine } from '@/lib/allocations'
 
 export const dynamic = 'force-dynamic'
 export const fetchCache = 'force-no-store'
@@ -29,14 +30,23 @@ export async function GET(req: NextRequest) {
   const yearParam = Number(new URL(req.url).searchParams.get('year'))
   const year = yearParam >= 2020 && yearParam <= 2100 ? yearParam : curYear
 
-  const [{ data: roomRows }, { data: holds }, txns] = await Promise.all([
+  const [{ data: roomRows }, { data: holds }, txns, allRespTxns, runsRes] = await Promise.all([
     supabaseAdmin.from('registered_room').select('*').eq('year', year),
     supabaseAdmin.from('holdings').select('owner, account_type'),
     fetchAllRows<{ date: string; type: string; category: string | null; amount: number }>(
       'transactions',
       'date, type, category, amount',
-      (q) => q.eq('type', 'savings').gte('date', `${year}-01-01`).lte('date', `${year}-12-31`),
+      (q) => q.eq('type', 'savings').gte('date', `${year}-01-01`).lte('date', `${year}-12-31`).lte('date', HISTORY_CUTOVER_DATE),
     ),
+    fetchAllRows<{ date: string; amount: number }>(
+      'transactions',
+      'date, amount',
+      (q) => q.eq('type', 'savings').eq('category', 'AN Saving').lte('date', HISTORY_CUTOVER_DATE),
+    ),
+    supabaseAdmin.from('payday_runs').select('month, status, transfers')
+      .eq('status', 'funded')
+      .gte('month', ALLOCATION_START_MONTH)
+      .then((r) => r, () => ({ data: [] as any[] })),
   ])
 
   const ytdByCat = new Map<string, number>()
@@ -44,6 +54,25 @@ export async function GET(req: NextRequest) {
     if (!t.category) continue
     ytdByCat.set(t.category, (ytdByCat.get(t.category) || 0) + (Number(t.amount) || 0))
   }
+
+  const ytdByRegSlot = new Map<string, number>()
+  let allocLifetimeResp = 0
+  for (const r of runsRes.data ?? []) {
+    const transfers: TransferLine[] = Array.isArray(r.transfers) ? r.transfers : []
+    const inYear = String(r.month || '').slice(0, 4) === String(year)
+    for (const t of transfers) {
+      if (!t.registered_slot) continue
+      const amt = Number(t.amount) || 0
+      if (amt <= 0) continue
+      if (inYear) {
+        ytdByRegSlot.set(t.registered_slot, (ytdByRegSlot.get(t.registered_slot) || 0) + amt)
+      }
+      if (t.registered_slot === 'Noah:RESP') allocLifetimeResp += amt
+    }
+  }
+  const lifetimeRespContributed = round(
+    (allRespTxns ?? []).reduce((s, t) => s + (Number(t.amount) || 0), 0) + allocLifetimeResp,
+  )
 
   const groupTfsaOwners = new Set<string>()
   for (const h of holds ?? []) {
@@ -59,7 +88,10 @@ export async function GET(req: NextRequest) {
 
   const slots = DEFAULT_SLOTS.map((s) => {
     const saved = byKey.get(`${s.owner}:${s.account_type}`)
-    const autoContributed = s.autoCategory ? round(ytdByCat.get(s.autoCategory) || 0) : 0
+    const slotKey = `${s.owner}:${s.account_type}`
+    const fromTx = year <= 2026 && s.autoCategory ? round(ytdByCat.get(s.autoCategory) || 0) : 0
+    const fromAlloc = round(ytdByRegSlot.get(slotKey) || 0)
+    const autoContributed = round(fromTx + fromAlloc)
     const manualContributed = saved?.manual_contributed != null ? Number(saved.manual_contributed) : null
     const contributed = manualContributed != null ? round(manualContributed) : autoContributed
     const availableRoom = Number(saved?.available_room) || 0
@@ -67,12 +99,19 @@ export async function GET(req: NextRequest) {
     const pct = availableRoom > 0 ? round((contributed / availableRoom) * 100) : 0
 
     let cesg: { target: number; maxGrant: number; estimatedGrant: number; toMaxGrant: number } | null = null
+    let lifetime = null
     if (s.account_type === 'RESP') {
       const target = availableRoom >= 5000 ? 5000 : 2500
       const maxGrant = round(target * 0.2)
       const estimatedGrant = round(Math.min(maxGrant, contributed * 0.2))
       const toMaxGrant = Math.max(0, round(target - contributed))
       cesg = { target, maxGrant, estimatedGrant, toMaxGrant }
+      lifetime = computeRespLifetime({
+        lifetimeContributed: lifetimeRespContributed,
+        currentYear: Math.max(curYear, 2026),
+        startYear: 2024,
+        monthlyContribution: 334.67,
+      })
     }
 
     return {
@@ -87,6 +126,7 @@ export async function GET(req: NextRequest) {
       pct,
       hasGroupTfsa: s.account_type === 'TFSA' && groupTfsaOwners.has(s.owner),
       cesg,
+      lifetime,
       notes: (saved?.notes as string) || null,
     }
   })
