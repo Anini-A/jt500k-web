@@ -3,17 +3,13 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { fetchAllRows } from '@/lib/fetchAll'
 import { projectCycle } from '@/lib/billRunway'
 import { serverToday } from '@/lib/date'
+import { geminiModels } from '@/lib/gemini'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 30
 
-// Free provider (Google Gemini) is preferred when its key is present; Anthropic
-// stays as an automatic paid fallback. Get a free key at https://aistudio.google.com/apikey
+// Defaults to the confirmed live Flash model; override with GEMINI_MODEL.
 const GEMINI_KEY = process.env.GEMINI_API_KEY
-// Fuller Flash for better reasoning/understanding (still cents/month on paid tier);
-// falls back to lite/2.0 on overload. Override with GEMINI_MODEL.
-// gemini-2.5-flash(-lite) was sunset for new users — see the fallback list below.
-const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.8-flash-lite'
 const ANTHROPIC_KEY = process.env.ANTHROPIC_API_KEY
 
 const norm = (s: string | null) => (s || '').trim().toLowerCase()
@@ -417,8 +413,7 @@ async function getMarketContext(): Promise<string> {
 // own 404 names models/gemini-3.8-flash as the live replacement) — that's what was
 // making every request cascade through two dead models before failing outright.
 async function geminiGenerate({ system, contents, noTools }: { system: string; contents: any[]; noTools?: boolean }) {
-  const models = [GEMINI_MODEL, 'gemini-3.8-flash']
-    .filter((m, i, a) => m && a.indexOf(m) === i)
+  const models = geminiModels()
   let lastErr = ''
   for (const model of models) {
     // 2.0 Flash doesn't accept thinkingConfig; 2.5-class models get a modest

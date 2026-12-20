@@ -1,0 +1,21 @@
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "module": "CommonJS",
+    "moduleResolution": "Node",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "outDir": ".test-dist",
+    "rootDir": ".",
+    "noEmit": false
+  },
+  "include": [
+    "src/lib/auth.ts",
+    "src/lib/billRunway.ts",
+    "src/lib/date.ts",
+    "src/lib/draftTotals.ts",
+    "src/lib/gemini.ts",
+    "tests/**/*.test.ts"
+  ]
+}

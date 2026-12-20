@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { geminiModels } from '@/lib/gemini'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 30
@@ -6,12 +7,7 @@ export const maxDuration = 30
 // Speech-to-text via Gemini audio understanding — works in the iOS installed PWA
 // (where the browser SpeechRecognition API is blocked). Reuses the free Gemini key.
 const GEMINI_KEY = process.env.GEMINI_API_KEY
-// gemini-2.5-flash(-lite) was sunset for new users (Google's own 404 names
-// models/gemini-3.8-flash as the live replacement). The -lite guess is tried first
-// for cost/speed, following the naming convention every prior generation used; MODELS
-// below falls straight through to the confirmed name if that guess doesn't exist.
-const MODEL = process.env.GEMINI_MODEL || 'gemini-3.8-flash-lite'
-const MODELS = [MODEL, 'gemini-3.8-flash'].filter((m, i, a) => m && a.indexOf(m) === i)
+const MODELS = geminiModels()
 
 export async function POST(req: NextRequest) {
   if (!GEMINI_KEY) return NextResponse.json({ error: 'Transcription not configured' }, { status: 500 })
