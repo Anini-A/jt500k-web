@@ -8,11 +8,13 @@ import { today } from '@/lib/date'
 import { getJSON, cachedValue } from '@/lib/fresh'
 import { useConfirm, useToast } from './Feedback'
 import { useCountUp } from '@/lib/useCountUp'
+import SinkingFundsCard from './SinkingFundsCard'
+import type { StaleDebtLink } from '@/lib/debtRollover'
 
 interface Item { id: string; name: string; amount: number; debt_name?: string | null }
-interface Envelope { category: string; type: string; budgeted: number; spent: number; items: Item[]; lineTotal?: number; budgetSet?: boolean }
+interface Envelope { category: string; type: string; budgeted: number; spent: number; items: Item[]; lineTotal?: number; budgetSet?: boolean; sinkingFund?: { name: string; balance: number } | null }
 // Attribution of the month's debt payments — display only; never feeds a budgeted total.
-interface DebtSummary { rows: { name: string; paid: number; done?: boolean }[]; unassigned: number; paidOff: number; unlinkedPlanned: number }
+interface DebtSummary { rows: { name: string; paid: number; done?: boolean }[]; unassigned: number; paidOff: number; unlinkedPlanned: number; staleLinks?: StaleDebtLink[] }
 
 const money = (n: number) => n.toLocaleString('en-CA', { style: 'currency', currency: 'CAD', minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })
 const money2 = (n: number) => n.toLocaleString('en-CA', { style: 'currency', currency: 'CAD', minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })
@@ -29,13 +31,16 @@ const inp: React.CSSProperties = {
 const BAR_BASE = 'linear-gradient(90deg, var(--savings), var(--income))'
 function envStatus(e: Envelope) {
   const good = e.type === 'savings' || (e.category === 'Debt Repayment')
+  const coveredByFund = !good && !!e.sinkingFund && e.sinkingFund.balance >= 0
   const pct = e.budgeted > 0 ? e.spent / e.budgeted : 0
   const remaining = e.budgeted - e.spent
-  const over = !good && pct > 1
+  const over = !good && !coveredByFund && pct > 1
   const met = good && pct >= 1
   let note: string
   if (good) {
     note = pct >= 1 ? `target met${e.spent > e.budgeted ? ` (+${money(e.spent - e.budgeted)})` : ''}` : `${money(remaining)} to go`
+  } else if (coveredByFund && e.sinkingFund) {
+    note = `covered by ${e.sinkingFund.name} (${money(e.sinkingFund.balance)} left)`
   } else {
     note = remaining >= 0 ? `${money(remaining)} left` : `over by ${money(-remaining)}`
   }
@@ -167,9 +172,43 @@ export default function BudgetManager() {
   // only plan we have is today's, which says nothing true about August.
   const isCurrentMonth = (data?.month ?? month) === today().slice(0, 7)
 
+  const rollOverDebt = async (link: StaleDebtLink) => {
+    if (!link.suggestedDebt) return
+    setBusy(true)
+    try {
+      const endpoint = link.source === 'bill' ? '/api/bills' : '/api/budgets'
+      const res = await fetch(endpoint, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: link.id, debt_name: link.suggestedDebt }),
+      })
+      if (!res.ok) { toast((await res.json().catch(() => ({}))).error || 'Could not roll over.'); return }
+      toast(`Rolled ${link.name} over to ${link.suggestedDebt}`)
+      await load()
+    } finally { setBusy(false) }
+  }
+
   return (
     <>
       {confirmNode}{toastNode}
+      {/* Smart snowball rollover prompt when a plan line / bill points to a paid-off debt */}
+      {(debtSummary?.staleLinks?.length ?? 0) > 0 && (
+        <div className="card" style={{ marginBottom: 14, borderLeft: '4px solid var(--expense)', display: 'grid', gap: 10 }}>
+          <span className="hdr-label" style={{ color: 'var(--expense)' }}>Snowball rollover available</span>
+          {debtSummary!.staleLinks!.map((link) => (
+            <div key={`${link.source}-${link.id}`} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, fontSize: 'var(--fs-sm)' }}>
+              <span style={{ color: 'var(--text-secondary)', minWidth: 0 }}>
+                <b style={{ color: 'var(--text-primary)' }}>{link.name}</b> ({money(link.amount)}/mo) still points to paid-off debt <b>{link.paidOffDebt}</b>.
+              </span>
+              {link.suggestedDebt && (
+                <button className="btn btn-primary" disabled={busy} onClick={() => rollOverDebt(link)} style={{ padding: '7px 12px', fontSize: 'var(--fs-xs)' }}>
+                  Roll over to {link.suggestedDebt}
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
       {/* One card: the month's summary, then its items behind the collapse toggle */}
       <div className="card">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 18 }}>
@@ -398,6 +437,8 @@ export default function BudgetManager() {
 
       </>)}
       </div>
+
+      <SinkingFundsCard />
     </>
   )
 }

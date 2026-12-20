@@ -30,6 +30,8 @@ const TABLES = [
   { name: 'cards', orderBy: ['id'] },
   { name: 'import_drafts', orderBy: ['id'] },
   { name: 'dismissed_notifs', orderBy: ['household_id', 'notif_id'] },
+  { name: 'sinking_funds', orderBy: ['id'] },
+  { name: 'registered_room', orderBy: ['id'] },
 ]
 
 async function fetchAll(table, orderBy) {

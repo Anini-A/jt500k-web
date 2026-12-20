@@ -14,8 +14,11 @@
     "src/lib/auth.ts",
     "src/lib/billRunway.ts",
     "src/lib/date.ts",
+    "src/lib/debtRollover.ts",
     "src/lib/draftTotals.ts",
+    "src/lib/duplicateCheck.ts",
     "src/lib/gemini.ts",
+    "src/lib/tickers.ts",
     "tests/**/*.test.ts"
   ]
 }

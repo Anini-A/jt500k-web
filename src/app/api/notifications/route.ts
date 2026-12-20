@@ -3,6 +3,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { fetchAllRows } from '@/lib/fetchAll'
 import { projectCycle } from '@/lib/billRunway'
 import { serverToday, ymd } from '@/lib/date'
+import { findStaleDebtLinks } from '@/lib/debtRollover'
 
 export const dynamic = 'force-dynamic'
 export const fetchCache = 'force-no-store'
@@ -26,10 +27,10 @@ interface Notif { id: string; icon: string; title: string; detail: string; sever
 export async function GET() {
   const [{ data: txAll }, { data: budgetLines }, { data: cats }, { data: prof }, billsRes, billSetRes, dismRes, catBudgetRes, debtRes] = await Promise.all([
     fetchAllRows<any>('transactions', 'type, amount, date, category, description').then((data) => ({ data })),
-    supabaseAdmin.from('budgets').select('name, category, amount, debt_name'),
+    supabaseAdmin.from('budgets').select('id, name, category, amount, debt_name'),
     supabaseAdmin.from('categories').select('name, type'),
     supabaseAdmin.from('household_profile').select('data').order('updated_at', { ascending: false }).limit(1).maybeSingle(),
-    supabaseAdmin.from('bills').select('account_id, name, day, amount, quarterly, next_due, active, category, debt_name').then((r) => r, () => ({ data: null })),
+    supabaseAdmin.from('bills').select('id, account_id, name, day, amount, quarterly, next_due, active, category, debt_name').then((r) => r, () => ({ data: null })),
     supabaseAdmin.from('bill_accounts').select('*').then((r) => r, () => ({ data: null })),
     supabaseAdmin.from('dismissed_notifs').select('notif_id').then((r) => r, () => ({ data: null })),
     supabaseAdmin.from('category_budgets').select('category, amount').then((r) => r, () => ({ data: null })),
@@ -180,6 +181,46 @@ export async function GET() {
       out.push({ id: `debt-unlinked-lines-${curMonth}`, icon: '🔗', severity: 'info', kind: 'info', dismissible: true,
         title: `${money(unlinkedTotal)}/mo of debt budget isn\u2019t pointed at a debt`,
         detail: `${unlinked.map((b) => b.name).join(', ')} — pick the debt in \u2795 Add \u2192 Recurring so payments count against a balance.` })
+    }
+    // flag budget lines / bills still pointing at a debt that is already paid off
+    const paidByDebt = new Map<string, number>()
+    for (const t of txns) {
+      if (t.category === 'Debt Repayment') {
+        const k = norm(t.description)
+        paidByDebt.set(k, (paidByDebt.get(k) || 0) + Number(t.amount))
+      }
+    }
+    const debtBalances = (debtRes?.data ?? []).map((d: any) => ({
+      name: d.name as string,
+      remaining: Math.max(0, Number(d.amount) - (paidByDebt.get(norm(d.name)) || 0)),
+    }))
+    const staleLinks = findStaleDebtLinks(debtBalances, [
+      ...(budgetLines ?? []).map((b: any) => ({
+        id: b.id as string,
+        name: b.name as string,
+        amount: Number(b.amount),
+        source: 'budget' as const,
+        debt_name: (b.debt_name as string) ?? null,
+      })),
+      ...(billsRes?.data ?? []).filter((b: any) => b.active !== false).map((b: any) => ({
+        id: b.id as string,
+        name: b.name as string,
+        amount: Number(b.amount),
+        source: 'bill' as const,
+        debt_name: (b.debt_name as string) ?? null,
+      })),
+    ])
+    if (staleLinks.length) {
+      const first = staleLinks[0]
+      out.push({
+        id: `debt-stale-link-${curMonth}`,
+        icon: '↪️',
+        severity: 'warn',
+        kind: 'action',
+        dismissible: false,
+        title: `${staleLinks.length} debt payment${staleLinks.length !== 1 ? 's' : ''} pointed at a paid-off debt`,
+        detail: `${first.name} (${money(first.amount)}/mo) still points to “${first.paidOffDebt}”${first.suggestedDebt ? ` — roll it over to “${first.suggestedDebt}” (${money(first.suggestedRemaining || 0)} left) in Dashboard → Budget.` : '.'}`,
+      })
     }
   }
 

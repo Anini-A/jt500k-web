@@ -86,6 +86,8 @@ export async function POST(req: NextRequest) {
       await supabaseAdmin.from('category_budgets').update({ category: patch.name }).eq('category', existing.name)
       await supabaseAdmin.from('bills').update({ category: patch.name }).eq('category', existing.name)
       await supabaseAdmin.from('recurring').update({ category: patch.name, ...(patch.type ? { type: patch.type } : {}) }).eq('category', existing.name)
+      await supabaseAdmin.from('sinking_funds').update({ save_category: patch.name }).eq('save_category', existing.name)
+      await supabaseAdmin.from('sinking_funds').update({ spend_category: patch.name }).eq('spend_category', existing.name)
     } else if (patch.type) {
       await supabaseAdmin.from('recurring').update({ type: patch.type }).eq('category', existing.name)
     }
@@ -104,6 +106,8 @@ export async function POST(req: NextRequest) {
     await supabaseAdmin.from('budgets').update({ category: to.name }).eq('category', from.name)
     await supabaseAdmin.from('bills').update({ category: to.name }).eq('category', from.name)
     await supabaseAdmin.from('recurring').update({ category: to.name, type: to.type }).eq('category', from.name)
+    await supabaseAdmin.from('sinking_funds').update({ save_category: to.name }).eq('save_category', from.name)
+    await supabaseAdmin.from('sinking_funds').update({ spend_category: to.name }).eq('spend_category', from.name)
     return NextResponse.json({ ok: true })
   }
 
@@ -123,8 +127,12 @@ export async function POST(req: NextRequest) {
       await supabaseAdmin.from('budgets').update({ category: to.name }).eq('category', cat.name)
       await supabaseAdmin.from('bills').update({ category: to.name }).eq('category', cat.name)
       await supabaseAdmin.from('recurring').update({ category: to.name, type: to.type }).eq('category', cat.name)
+      await supabaseAdmin.from('sinking_funds').update({ save_category: to.name }).eq('save_category', cat.name)
+      await supabaseAdmin.from('sinking_funds').update({ spend_category: to.name }).eq('spend_category', cat.name)
     }
     await supabaseAdmin.from('category_budgets').delete().eq('category', cat.name)
+    await supabaseAdmin.from('sinking_funds').update({ save_category: null }).eq('save_category', cat.name)
+    await supabaseAdmin.from('sinking_funds').update({ spend_category: null }).eq('spend_category', cat.name)
     const { error } = await supabaseAdmin.from('categories').delete().eq('id', id)
     if (error) return NextResponse.json({ error: error.message }, { status: 500 })
     return NextResponse.json({ ok: true })

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase'
+import { isSpotGold, yahooTicker } from '@/lib/tickers'
 
 export const dynamic = 'force-dynamic'
 export const fetchCache = 'force-no-store'
@@ -36,12 +37,6 @@ async function btcCad(): Promise<number | null> {
   } catch { return null }
 }
 
-// TSX (CAD) symbols → Yahoo needs ".TO"; share-class dot → dash. USD → as-is.
-function yahooTicker(symbol: string, currency: string): string {
-  if (currency === 'USD') return symbol
-  return symbol.replace(/\./g, '-') + '.TO'
-}
-
 // POST /api/holdings/refresh — pull live prices, recompute CAD values.
 export async function POST(req: Request) {
   // use the caller's LOCAL date for as_of (the server clock is UTC → would show tomorrow at night)
@@ -53,7 +48,7 @@ export async function POST(req: Request) {
   if (rows.length === 0) return NextResponse.json({ updated: 0, failed: [], note: 'No holdings' })
 
   const symbols = [...new Map(rows.map((h) => [h.symbol, h.currency])).entries()]
-  const needFx = rows.some((h) => h.currency === 'USD')
+  const needFx = rows.some((h) => h.currency === 'USD' || isSpotGold(h.symbol, h.currency))
 
   // FX (USD→CAD) and BTC in parallel
   const [fxq, btc] = await Promise.all([
@@ -67,7 +62,14 @@ export async function POST(req: Request) {
   for (const [symbol, currency] of symbols) {
     if (symbol === 'BTC') { if (btc) priceInfo.set('BTC', { native: btc, cad: btc }); continue }
     const q = await yahoo(yahooTicker(symbol, currency))
-    if (q) priceInfo.set(symbol, { native: q.price, cad: q.currency === 'USD' ? q.price * fx : q.price })
+    if (q) {
+      const cadPrice = q.currency === 'USD' ? q.price * fx : q.price
+      if (isSpotGold(symbol, currency)) {
+        priceInfo.set(symbol, { native: Math.round(cadPrice * 100) / 100, cad: cadPrice })
+      } else {
+        priceInfo.set(symbol, { native: q.price, cad: cadPrice })
+      }
+    }
     await sleep(120)
   }
 

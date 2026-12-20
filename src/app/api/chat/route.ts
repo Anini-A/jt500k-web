@@ -4,6 +4,7 @@ import { fetchAllRows } from '@/lib/fetchAll'
 import { projectCycle } from '@/lib/billRunway'
 import { serverToday } from '@/lib/date'
 import { geminiModels } from '@/lib/gemini'
+import { yahooTicker } from '@/lib/tickers'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 30
@@ -368,8 +369,6 @@ async function yQuote(ticker: string): Promise<{ price: number; prev: number; cu
   }
   return null
 }
-const yTicker = (symbol: string, currency: string) => currency === 'USD' ? symbol : symbol.replace(/\./g, '-') + '.TO'
-
 let mktCache: { at: number; text: string } | null = null
 async function getMarketContext(): Promise<string> {
   if (mktCache && Date.now() - mktCache.at < 5 * 60 * 1000) return mktCache.text
@@ -387,7 +386,7 @@ async function getMarketContext(): Promise<string> {
   const dayPct = new Map<string, number>()
   for (const [symbol, currency] of symbols) {
     if (symbol === 'BTC') continue
-    const q = await yQuote(yTicker(symbol, currency))
+    const q = await yQuote(yahooTicker(symbol, currency))
     if (q) dayPct.set(symbol, pct(q.price, q.prev))
     await sleep(100)
   }

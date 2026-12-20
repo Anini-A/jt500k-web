@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { ChevronDown, ImagePlus, Plus, Save, Settings2, Trash2 } from 'lucide-react'
-import { getJSON } from '@/lib/fresh'
+import { getJSON, cachedValue } from '@/lib/fresh'
 import { hapticSuccess } from '@/lib/haptics'
 import { signedRowAmount } from '@/lib/draftTotals'
+import { findDuplicateMatch, type LoggedTxn } from '@/lib/duplicateCheck'
 import { today } from '@/lib/date'
 import {
   cell, isDate, money, rowValid,
@@ -43,14 +44,17 @@ export function ImportTab({
   const [savingDraft, setSavingDraft] = useState(false)
   const [importErr, setImportErr] = useState('')
   const [images, setImages] = useState<{ id: string; data: string; mime: string; preview: string }[]>([])
+  const [existingTxns, setExistingTxns] = useState<LoggedTxn[]>(() => cachedValue<LoggedTxn[]>('/api/data') ?? [])
 
   const loadCards = useCallback(() => getJSON('/api/cards').then((d) => Array.isArray(d) && setCards(d)).catch(() => {}), [])
   const loadDrafts = useCallback(() => getJSON('/api/drafts').then((d) => Array.isArray(d) && setDrafts(d)).catch(() => {}), [])
+  const loadExisting = useCallback(() => getJSON('/api/data').then((d) => Array.isArray(d) && setExistingTxns(d)).catch(() => {}), [])
 
   useEffect(() => {
     loadCards()
     loadDrafts()
-  }, [loadCards, loadDrafts])
+    loadExisting()
+  }, [loadCards, loadDrafts, loadExisting])
 
   useEffect(() => {
     if (!selectedCard && cards.length) setSelectedCard(cards[0].name)
@@ -243,6 +247,13 @@ export function ImportTab({
   }
   const validCount = (rows ?? []).filter(rowValid).length
   const invalidCount = (rows ?? []).length - validCount
+  const dupMatches = rows.map((r) => findDuplicateMatch(r, existingTxns))
+  const dupCount = dupMatches.filter(Boolean).length
+  const dropDuplicates = () => {
+    setRows((prev) => prev.filter((r) => !findDuplicateMatch(r, existingTxns)))
+    setExpandedRow(null)
+    showFlash(`Removed ${dupCount} duplicate${dupCount !== 1 ? 's' : ''}`)
+  }
   const cardTotals = (() => {
     const m = new Map<string, number>()
     for (const r of rows) m.set(r.card || 'Unassigned', (m.get(r.card || 'Unassigned') || 0) + signedRowAmount(r))
@@ -371,7 +382,14 @@ export function ImportTab({
                 {rows.length} item{rows.length !== 1 ? 's' : ''} · <b style={{ color: 'var(--text-primary)', fontWeight: 700 }}>{'\u00a0' + money(validTotal)}</b>
                 {cardTotals.map(([card]) => <span key={card} style={{ color: 'var(--text-secondary)', fontSize: 'var(--fs-sm)' }}>{`  ·  ${card}`}</span>)}
                 {invalidCount > 0 && <span style={{ color: 'var(--text-muted)', fontSize: 'var(--fs-sm)' }}>{`  ·  ${invalidCount} to fix`}</span>}
+                {dupCount > 0 && <span style={{ color: 'var(--expense)', fontSize: 'var(--fs-sm)', fontWeight: 600 }}>{`  ·  ${dupCount} dup`}</span>}
               </span>
+              {dupCount > 0 && (
+                <button type="button" onClick={dropDuplicates}
+                  style={{ flexShrink: 0, padding: '6px 11px', borderRadius: 'var(--radius-pill)', border: '1px solid var(--expense)', background: 'var(--expense-soft)', color: 'var(--expense)', cursor: 'pointer', fontSize: 'var(--fs-xs)', fontWeight: 700, fontFamily: 'inherit', whiteSpace: 'nowrap' }}>
+                  Drop {dupCount} dup{dupCount !== 1 ? 's' : ''}
+                </button>
+              )}
               <button type="button" onClick={() => setAddOpen((v) => !v)} aria-label={addOpen ? 'Collapse add more' : 'Add more'} title={addOpen ? 'Collapse add more' : 'Add more'}
                 style={{ flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 34, height: 34, borderRadius: 'var(--radius-pill)', border: '1px solid var(--accent)', background: 'var(--accent-soft)', color: 'var(--accent-ink)', cursor: 'pointer' }}>
                 <ChevronDown size={17} style={{ transform: addOpen ? 'rotate(180deg)' : 'none', transition: 'transform .2s ease' }} />
@@ -391,6 +409,7 @@ export function ImportTab({
               const r = rows[i]
               const badAmt = isNaN(parseFloat(r.amount)) || parseFloat(r.amount) <= 0
               const bad = badAmt || !r.category || !isDate(r.date)
+              const dup = dupMatches[i]
               const rowOpen = expandedRow === i
               const dLabel = isDate(r.date) ? new Date(r.date + 'T00:00:00').toLocaleDateString('en-CA', { month: 'short', day: 'numeric' }) : '—'
               return (
@@ -408,12 +427,28 @@ export function ImportTab({
                     <span style={{ flexShrink: 0, width: 44, fontSize: 'var(--fs-xs)', fontVariantNumeric: 'tabular-nums', color: 'var(--text-secondary)' }}>{dLabel}</span>
                     <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 500, fontSize: 'var(--fs-md)', color: r.category ? 'var(--text-primary)' : 'var(--text-muted)' }}>
                       {r.category || 'Set category'}{r.description ? <span style={{ color: 'var(--text-secondary)', fontSize: 'var(--fs-xs)' }}>{'  ·  ' + r.description}</span> : ''}
+                      {dup && (
+                        <span style={{ marginLeft: 6, padding: '1px 7px', borderRadius: 'var(--radius-pill)', background: 'var(--expense-soft)', color: 'var(--expense)', fontSize: 'var(--fs-2xs)', fontWeight: 700 }}>
+                          Duplicate?
+                        </span>
+                      )}
                     </span>
                     <span style={{ fontWeight: 600, fontSize: 'var(--fs-md)', fontVariantNumeric: 'tabular-nums', flexShrink: 0, color: badAmt ? 'var(--text-muted)' : 'var(--text-primary)' }}>{badAmt ? '$?' : money(parseFloat(r.amount))}</span>
                     <ChevronDown size={15} style={{ flexShrink: 0, color: 'var(--text-muted)', transform: rowOpen ? 'rotate(180deg)' : 'none', transition: 'transform .2s ease' }} />
                   </button>
                   {rowOpen && (
                     <div style={{ padding: '2px 12px 14px', display: 'grid', gap: 8 }}>
+                      {dup && (
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, padding: '8px 10px', borderRadius: 'var(--radius-sm)', background: 'var(--expense-soft)', fontSize: 'var(--fs-xs)', color: 'var(--text-primary)' }}>
+                          <span>
+                            Matches logged <b>{dup.date}</b> · {dup.description || dup.category || 'Transaction'} · <b>{money(Math.abs(Number(dup.amount)))}</b>
+                          </span>
+                          <button type="button" onClick={() => { setRows((prev) => prev.filter((_, idx) => idx !== i)); setExpandedRow(null) }}
+                            style={{ background: 'var(--expense)', color: '#fff', border: 'none', borderRadius: 'var(--radius-pill)', padding: '4px 10px', fontSize: 'var(--fs-2xs)', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>
+                            Remove duplicate
+                          </button>
+                        </div>
+                      )}
                       <select value={r.category}
                         onChange={(e) => { const c = cats.find((x) => x.name === e.target.value); updateRow(i, { category: e.target.value, type: c?.type ?? r.type }) }}
                         style={{ ...cell, height: 40, borderColor: r.category ? 'var(--border)' : 'var(--expense)' }}>

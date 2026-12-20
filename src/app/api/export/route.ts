@@ -25,6 +25,8 @@ const TABLES: { name: string; orderBy: string | string[] }[] = [
   { name: 'cards', orderBy: 'id' },
   { name: 'import_drafts', orderBy: 'id' },
   { name: 'dismissed_notifs', orderBy: ['household_id', 'notif_id'] },
+  { name: 'sinking_funds', orderBy: 'id' },
+  { name: 'registered_room', orderBy: 'id' },
 ]
 
 // GET /api/export — complete snapshot of every table (backup/restore).

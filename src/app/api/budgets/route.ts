@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase'
 import { fetchAllRows } from '@/lib/fetchAll'
 import { serverMonth } from '@/lib/date'
+import { findStaleDebtLinks } from '@/lib/debtRollover'
 
 export const dynamic = 'force-dynamic'
 export const fetchCache = 'force-no-store'
@@ -57,6 +58,28 @@ export async function GET(req: NextRequest) {
     e.items.push({ id: l.id, name: l.name, amount: Number(l.amount), debt_name: l.debt_name ?? null })
   }
 
+  // Optional sinking funds: let expense envelopes know when a drawdown is covered by a reserve.
+  const { data: fundRows } = await supabaseAdmin
+    .from('sinking_funds')
+    .select('name, starting_balance, save_category, spend_category, since_date')
+    .then((r) => r, () => ({ data: [] as any[] }))
+  const sinkingByCategory: Record<string, { name: string; balance: number }> = {}
+  for (const f of fundRows ?? []) {
+    if (!f.spend_category) continue
+    const since = String(f.since_date || '2026-01-01')
+    let saved = 0
+    let spent = 0
+    for (const t of tx) {
+      if ((t.date as string) < since) continue
+      const amt = Number(t.amount) || 0
+      const tType = typeByCat.get(t.category as string) || 'expense'
+      if (f.save_category && tType === 'savings' && t.category === f.save_category) saved += amt
+      if (tType === 'expense' && t.category === f.spend_category) spent += amt
+    }
+    const bal = Math.round(((Number(f.starting_balance) || 0) + saved - spent) * 100) / 100
+    sinkingByCategory[f.spend_category as string] = { name: f.name as string, balance: bal }
+  }
+
   const envelopes = [...envMap.values()].map((e) => {
     const lineTotal = Math.round(e.budgeted * 100) / 100
     const set = budgetByCat.get(e.category)
@@ -66,6 +89,7 @@ export async function GET(req: NextRequest) {
       lineTotal,               // what the plan lines add up to, for the drift hint
       budgetSet: set != null,  // true when this envelope carries its own budget
       spent: Math.round((spentByCat.get(e.category) || 0) * 100) / 100,
+      sinkingFund: sinkingByCategory[e.category] || null,
     }
   })
   // Order: envelopes in trouble first, then the rest by size.
@@ -135,6 +159,30 @@ export async function GET(req: NextRequest) {
   const active = scored.filter((d) => d.remaining > 0).sort((a, b) => a.remaining - b.remaining)
   const settledThisMonth = scored.filter((d) => d.remaining <= 0 && d.paid > 0).sort((a, b) => b.paid - a.paid)
   const namedThisMonth = scored.reduce((s2, d) => s2 + d.paid, 0)
+  const { data: billRows } = await supabaseAdmin
+    .from('bills')
+    .select('id, name, amount, debt_name, active')
+    .then((r) => r, () => ({ data: [] as any[] }))
+  const staleLinks = findStaleDebtLinks(
+    scored.map((d) => ({ name: d.name, remaining: d.remaining })),
+    [
+      ...(lines ?? []).map((l) => ({
+        id: l.id as string,
+        name: l.name as string,
+        amount: Number(l.amount),
+        source: 'budget' as const,
+        debt_name: (l.debt_name as string) ?? null,
+      })),
+      ...(billRows ?? []).filter((b: any) => b.active !== false).map((b: any) => ({
+        id: b.id as string,
+        name: b.name as string,
+        amount: Number(b.amount),
+        source: 'bill' as const,
+        debt_name: (b.debt_name as string) ?? null,
+      })),
+    ],
+  )
+
   const debtSummary = {
     rows: [
       ...active.map(({ name, paid }) => ({ name, paid, done: false })),
@@ -146,6 +194,7 @@ export async function GET(req: NextRequest) {
     unlinkedPlanned: round((lines ?? [])
       .filter((l) => l.category === 'Debt Repayment' && !l.debt_name)
       .reduce((s2, l) => s2 + Number(l.amount), 0)),
+    staleLinks,
   }
 
   const [y, mo] = month.split('-')
@@ -156,6 +205,7 @@ export async function GET(req: NextRequest) {
     label,
     availableMonths,
     envelopes,
+    sinkingByCategory,
     monthActuals,
     debtSummary,
     totalBudgeted: Math.round(envelopes.reduce((s, e) => s + e.budgeted, 0) * 100) / 100,

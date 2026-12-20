@@ -2,13 +2,15 @@
 
 import { useEffect, useState, useMemo, useCallback, useRef } from 'react'
 import { createPortal } from 'react-dom'
-import { Wallet, CreditCard, PiggyBank, LineChart, Banknote, Target, Users, Receipt, Pencil, Trash2, ChevronDown, Home as HomeIcon, Shield, ScrollText, Flag, Plus, type LucideIcon } from 'lucide-react'
+import { Wallet, CreditCard, PiggyBank, LineChart, Banknote, Target, Users, Receipt, Pencil, Trash2, ChevronDown, Home as HomeIcon, Shield, ScrollText, Flag, Plus, Calendar, type LucideIcon } from 'lucide-react'
 import HeaderNav from '@/components/HeaderNav'
 import PagePill from '@/components/PagePill'
 import NotificationBell from '@/components/NotificationCenter'
 import DebtManager from '@/components/DebtManager'
 import BillRunway from '@/components/BillRunway'
 import BudgetManager from '@/components/BudgetManager'
+import AnnualReview from '@/components/AnnualReview'
+import SinkingFundsCard from '@/components/SinkingFundsCard'
 import InvestmentsPanel from '@/components/InvestmentsPanel'
 import ProfilePanel from '@/components/ProfilePanel'
 import EditTransactionModal from '@/components/EditTransactionModal'
@@ -20,9 +22,10 @@ import { hapticSelect } from '@/lib/haptics'
 import { useCountUp } from '@/lib/useCountUp'
 import { MonthlyArea, HBar, COLORS } from '@/components/DashCharts'
 
-type Tab = 'income' | 'expenses' | 'savings' | 'debts' | 'investments' | 'budget' | 'bills' | 'household'
+type Tab = 'income' | 'expenses' | 'savings' | 'debts' | 'investments' | 'budget' | 'annual' | 'bills' | 'household'
 const TABS: { key: Tab; label: string; Icon: LucideIcon; soon?: boolean }[] = [
   { key: 'budget', label: 'Budget', Icon: Target },
+  { key: 'annual', label: 'Annual', Icon: Calendar },
   { key: 'bills', label: 'Bills', Icon: Receipt },
   { key: 'debts', label: 'Debts', Icon: Banknote },
   { key: 'income', label: 'Income', Icon: Wallet },
@@ -372,6 +375,7 @@ export default function Dashboard() {
                   <HBar data={agg.savingsCat} color={COLORS.savings} />
                 </div>
               </div>
+              <SinkingFundsCard />
             </section>
           </>
         )}
@@ -398,6 +402,11 @@ export default function Dashboard() {
         {tab === 'budget' && (
           <section className="block" style={{ marginBottom: 64 }}>
             <BudgetManager />
+          </section>
+        )}
+        {tab === 'annual' && (
+          <section className="block" style={{ marginBottom: 64 }}>
+            <AnnualReview txns={txns} />
           </section>
         )}
         {tab === 'bills' && (

@@ -154,3 +154,35 @@ create table if not exists household_profile (
   unique(household_id)
 );
 alter table household_profile enable row level security;
+
+-- Sinking funds (save-to-spend buckets)
+create table if not exists sinking_funds (
+  id uuid primary key default gen_random_uuid(),
+  household_id uuid not null references households(id) on delete cascade,
+  name text not null,
+  target_amount numeric(12,2) not null default 0,
+  starting_balance numeric(12,2) not null default 0,
+  save_category text,
+  spend_category text,
+  since_date date not null default '2026-01-01',
+  created_at timestamptz not null default now(),
+  unique (household_id, name)
+);
+create index if not exists idx_sinking_funds_household on sinking_funds(household_id);
+alter table sinking_funds enable row level security;
+
+-- Registered contribution room & CESG grant tracker (TFSA / RRSP / RESP)
+create table if not exists registered_room (
+  id uuid primary key default gen_random_uuid(),
+  household_id uuid not null references households(id) on delete cascade,
+  year int not null,
+  owner text not null,
+  account_type text not null check (account_type in ('TFSA', 'RRSP', 'RESP')),
+  available_room numeric(12,2) not null default 0,
+  manual_contributed numeric(12,2),
+  notes text,
+  updated_at timestamptz not null default now(),
+  unique (household_id, year, owner, account_type)
+);
+create index if not exists idx_registered_room_household on registered_room(household_id, year);
+alter table registered_room enable row level security;

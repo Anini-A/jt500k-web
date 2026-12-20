@@ -8,6 +8,7 @@ import { Donut } from './DashCharts'
 import { getJSON } from '@/lib/fresh'
 import { today } from '@/lib/date'
 import { useConfirm, useToast } from './Feedback'
+import RegisteredRoomCard from './RegisteredRoomCard'
 
 interface Holding {
   id: string; owner: string; account_type: string; account_number: string
@@ -263,6 +264,9 @@ export default function InvestmentsPanel() {
       {/* Other manual assets */}
       <OtherAssets assets={shownAssets} showOwner={person === 'Household'}
         onChange={changeAsset} defaultOwner={person !== 'Household' ? person : 'Jean'} />
+
+      {/* Registered contribution room & RESP CESG grant tracker */}
+      <RegisteredRoomCard person={person} />
 
       {importing && <ImportModal onClose={() => setImporting(false)} onDone={() => { setImporting(false); load(); window.dispatchEvent(new CustomEvent('transaction-added')) }} />}
     </>

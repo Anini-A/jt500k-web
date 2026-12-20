@@ -9,10 +9,13 @@ import { useCountUp } from '@/lib/useCountUp'
 
 interface NW {
   netWorth: number; holdingsValue: number; cashValue: number; debts: number
+  optionsValue?: number; liquidCashValue?: number; liquidNetWorth?: number
+  homeValue?: number | null; mortgageBalance?: number | null; homeEquity?: number | null; allInNetWorth?: number
   holdingsAsOf?: string | null
   investGain?: number; investCost?: number; investReturnPct?: number | null
-  history: { month: string; net: number; investments?: number; cash?: number; debts?: number; est?: boolean }[]
+  history: { month: string; net: number; liquidNet?: number; allInNet?: number; investments?: number; cash?: number; debts?: number; est?: boolean }[]
 }
+type Basis = 'total' | 'liquid' | 'home'
 type Range = '3M' | '6M' | 'YTD' | '1Y' | 'ALL'
 const RANGES: Range[] = ['3M', '6M', 'YTD', '1Y', 'ALL']
 
@@ -41,13 +44,26 @@ export default function JourneyCard() {
   const [override, setOverride] = useState('')        // custom monthly contribution
   const [detailsOpen, setDetailsOpen] = useState(false) // planner (rate + contribution) hidden by default
   const [range, setRange] = useState<Range>('ALL')
+  const [basis, setBasis] = useState<Basis>('total')
   const [refreshedAt, setRefreshedAt] = useState<number | null>(null) // last investments refresh (device-local)
   const [refreshing, setRefreshing] = useState(false)
   const seeded = useRef(false)
-  // Called unconditionally, before the loading/error early returns below (hooks can't
-  // follow a conditional return) — falls back to 0 while `d` hasn't arrived yet, which
-  // only actually animates from zero on a cold load with no cache to paint from first.
-  const nwAnimated = useCountUp(d?.netWorth ?? 0)
+  // Compute active net-worth value for the selected basis unconditionally before early returns.
+  const activeNw = d
+    ? (basis === 'liquid' ? (d.liquidNetWorth ?? d.netWorth) : basis === 'home' ? (d.allInNetWorth ?? d.netWorth) : d.netWorth)
+    : 0
+  const nwAnimated = useCountUp(activeNw)
+
+  useEffect(() => {
+    try {
+      const b = localStorage.getItem('jt-nw-basis')
+      if (b === 'total' || b === 'liquid' || b === 'home') setBasis(b)
+    } catch { /* ignore */ }
+  }, [])
+  const chooseBasis = (b: Basis) => {
+    setBasis(b)
+    try { localStorage.setItem('jt-nw-basis', b) } catch { /* ignore */ }
+  }
 
   useEffect(() => { try { const v = localStorage.getItem('jt-holdings-refreshed'); if (v) setRefreshedAt(Number(v)) } catch { /* ignore */ } }, [])
 
@@ -110,9 +126,12 @@ export default function JourneyCard() {
     </div>
   )
 
-  const nw = d.netWorth
+  const nw = basis === 'liquid' ? (d.liquidNetWorth ?? d.netWorth) : basis === 'home' ? (d.allInNetWorth ?? d.netWorth) : d.netWorth
   const pct = Math.min(100, (nw / goal) * 100)
   const reached = nw >= goal
+  const hasOptions = (d.optionsValue ?? 0) > 0
+  const hasHome = d.homeEquity != null
+  const showBasis = hasOptions || hasHome
 
   const rate = rateKey === 'c' ? 0.05 : rateKey === 'm' ? 0.07 : 0.10
   const monthly = override.trim() === '' || isNaN(Number(override)) ? 0 : Math.max(0, Number(override))
@@ -131,7 +150,10 @@ export default function JourneyCard() {
     dateStr = dt.toLocaleDateString('en-CA', { month: 'long', year: 'numeric' })
   }
 
-  const history = d.history ?? []
+  const history = (d.history ?? []).map((h) => ({
+    ...h,
+    net: basis === 'liquid' ? (h.liquidNet ?? h.net) : basis === 'home' ? (h.allInNet ?? h.net) : h.net,
+  }))
   const hasHistory = history.length >= 2
   const nowM = hasHistory ? history[history.length - 1].month : ''
 
@@ -177,6 +199,27 @@ export default function JourneyCard() {
           </div>
         )
       })()}
+
+      {/* Net worth basis toggle (Total / Liquid / With Home) */}
+      {showBasis && (
+        <div className="journey-edge" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 2, background: 'var(--kpi-bg)', borderRadius: 'var(--radius-pill)', padding: 3, border: '1px solid var(--border)' }}>
+            <Seg active={basis === 'total'} onClick={() => chooseBasis('total')}>Total</Seg>
+            {hasOptions && <Seg active={basis === 'liquid'} onClick={() => chooseBasis('liquid')}>Liquid</Seg>}
+            {hasHome && <Seg active={basis === 'home'} onClick={() => chooseBasis('home')}>With Home</Seg>}
+          </div>
+          {basis === 'liquid' && hasOptions && (
+            <span style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text-muted)' }}>
+              excl. {short(d.optionsValue || 0)} employer options
+            </span>
+          )}
+          {basis === 'home' && hasHome && (
+            <span style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text-muted)' }}>
+              incl. {d.homeEquity! >= 0 ? '+' : '−'}{money(Math.abs(d.homeEquity!))} home equity
+            </span>
+          )}
+        </div>
+      )}
 
       {/* Full-bleed trajectory chart — always auto-fits (the pill carries % of goal) */}
       {hasHistory
