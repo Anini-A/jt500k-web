@@ -467,13 +467,13 @@ export default function AllocateView() {
   const subtitle = activeCycleView.cycle.coverage_label
 
   const accountGroups = [
-    { name: 'Bills Hub', caption: 'All housing, utility, gym & Noah PAD bills + Noah expenses' },
+    { name: 'Bills Hub', caption: 'All housing, utility, gym & Noah PADs (+ RBC Loan PADs while active)' },
     { name: 'Food Account', caption: 'Groceries & eating out' },
-    { name: 'Car Account', caption: 'MPI Day 22, gas, upkeep & Uber' },
+    { name: 'Car Account', caption: 'MPI Day 22, gas & car upkeep' },
     { name: 'HF Personal', caption: 'Henriette fun money, personal care & RBC fee' },
     { name: 'AJ Personal', caption: 'Jean fun money & RBC fee' },
-    { name: 'Paycheque Hub', caption: 'Stays in joint landing account — Subs Day 5' },
-    { name: 'HISA', caption: 'Dedicated HISA — $400 Emergency Buffer + $100 Home Maintenance' },
+    { name: 'Paycheque Hub', caption: 'Stays in joint landing account — Emergency & Home reserves, Subs & direct charges' },
+    { name: 'HISA', caption: 'Dedicated HISA savings' },
   ].map((g) => {
     const items = data.planItems.filter((p) => p.stream_key !== 'ccb' && p.phase === 'all' && p.bucket === g.name)
     const total = round2(items.reduce((s, x) => s + Number(x.monthly_amount), 0))
@@ -500,7 +500,7 @@ export default function AllocateView() {
         />
       )
     }
-    const dueLabel = it.due_day
+    const baseDueLabel = it.due_day
       ? `Day ${it.due_day}`
       : it.linked_debt_name && it.linked_debt_name !== '*snowball*' && it.split_rule === 'auto'
         ? 'Whenever cash is available'
@@ -513,6 +513,7 @@ export default function AllocateView() {
               : it.split_rule === 'cycle_2'
                 ? 'Mid-month'
                 : 'Even across paydays'
+    const dueLabel = it.phase !== 'all' ? `${baseDueLabel} · ${it.bucket}` : baseDueLabel
     const isAutoSweep = it.split_rule === 'debt_snowball' || it.split_rule === 'flex_remainder'
     return (
       <div
@@ -1028,7 +1029,7 @@ export default function AllocateView() {
                       )}
                     </div>
                     <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', lineHeight: 1.4 }}>
-                      RBC Loan hits Days 2 &amp; 17, Land Jacqueville 🇨🇮 (~$600 FX-adjustable) plugs in automatically where payday cash is most available, and every remaining dollar sweeps smallest-balance-first until debt is $0.
+                      RBC Loan ($141 × 2 PADs on Days 2 &amp; 17) funds straight into Bills Hub, Land Jacqueville 🇨🇮 (~$600 FX-adjustable) plugs in automatically where payday cash is most available, and every remaining dollar sweeps smallest-balance-first until debt is $0.
                     </div>
                     <div style={{ display: 'grid', gap: 6 }}>
                       {debtPlanItems.map(renderPlanRow)}

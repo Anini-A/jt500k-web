@@ -588,15 +588,14 @@ function runSnowballWaterfall(opts: {
       const wipes = pay >= d.remaining - 0.009
       d.remaining = round2(Math.max(0, d.remaining - pay))
       poolLeft = round2(poolLeft - pay)
+      const linkedPlanBucket = opts.planItems.find(
+        (p) => p.active && p.linked_debt_name && normKey(p.linked_debt_name) === normKey(d.name),
+      )?.bucket
       transfers.push({
         item_id: item.id,
         name: d.name,
         category: item.category,
-        bucket: d.name.toLowerCase().includes('rbc')
-          ? 'RBC Loan'
-          : d.name.toLowerCase().includes('jacqueville')
-            ? 'Land Jacqueville 🇨🇮'
-            : item.bucket,
+        bucket: linkedPlanBucket || (d.name.toLowerCase().includes('jacqueville') ? 'Land Jacqueville 🇨🇮' : item.bucket),
         amount: pay,
         due_day: null,
         rule: wipes ? 'Final debt wiped out!' : 'Debt rollover',
@@ -1219,14 +1218,34 @@ export function applyBucketAdjustments(opts: {
     if (target === planned) {
       adjustedNonSweep.push(...items)
     } else if (target > 0) {
-      const ratio = planned > 0 ? target / planned : 1
-      let assigned = 0
-      items.forEach((it, idx) => {
-        const isLast = idx === items.length - 1
-        const amt = isLast ? round2(Math.max(0, target - assigned)) : round2(it.amount * ratio)
-        assigned = round2(assigned + amt)
-        if (amt > 0) adjustedNonSweep.push({ ...it, amount: amt })
-      })
+      const fixedDebt = items.filter((x) => !!x.debt_name)
+      const nonDebt = items.filter((x) => !x.debt_name)
+      const debtSum = round2(fixedDebt.reduce((s, x) => s + x.amount, 0))
+      const nonDebtSum = round2(nonDebt.reduce((s, x) => s + x.amount, 0))
+
+      if (fixedDebt.length > 0 && nonDebt.length > 0 && target >= debtSum) {
+        adjustedNonSweep.push(...fixedDebt)
+        const remTarget = round2(target - debtSum)
+        if (remTarget > 0) {
+          const ratio = nonDebtSum > 0 ? remTarget / nonDebtSum : 1
+          let assigned = 0
+          nonDebt.forEach((it, idx) => {
+            const isLast = idx === nonDebt.length - 1
+            const amt = isLast ? round2(Math.max(0, remTarget - assigned)) : round2(it.amount * ratio)
+            assigned = round2(assigned + amt)
+            if (amt > 0) adjustedNonSweep.push({ ...it, amount: amt })
+          })
+        }
+      } else {
+        const ratio = planned > 0 ? target / planned : 1
+        let assigned = 0
+        items.forEach((it, idx) => {
+          const isLast = idx === items.length - 1
+          const amt = isLast ? round2(Math.max(0, target - assigned)) : round2(it.amount * ratio)
+          assigned = round2(assigned + amt)
+          if (amt > 0) adjustedNonSweep.push({ ...it, amount: amt })
+        })
+      }
     }
   }
 

@@ -346,6 +346,39 @@ describe('allocations.applyBucketAdjustments (Leftover Top Up Less vs Roll Over)
     // Subsequent payday (Jan 7) reflects Marcelle already scheduled in draft (no double payment)
     assert.equal(partialMap['henriette_1'].transfers.some((t) => t.debt_name === 'JH Margin - Marcelle computer'), false)
   })
+
+  it('keeps fixed RBC Loan PAD face value intact when Bills Hub uses Send less', () => {
+    const billsHubPlan = PLAN.map((p) =>
+      p.name === 'RBC Loan (1 of 2)' || p.name === 'RBC Loan (2 of 2)'
+        ? { ...p, bucket: 'Bills Hub' }
+        : p,
+    )
+    const jan = generateMonthCycles('2027-01', STREAMS)
+    const map = computeMonthProposals({ month: '2027-01', cycles: jan, planItems: billsHubPlan, phase: 'phase1', debts: LIVE_DEBTS })
+    const dec31 = map['jean_c1']
+    const jan15 = map['jean_c2']
+
+    // RBC Loan merges cleanly into Bills Hub on both Dec 31 and Jan 15
+    assert.equal(dec31.buckets.find((b) => b.bucket === 'RBC Loan'), undefined)
+    assert.equal(jan15.buckets.find((b) => b.bucket === 'RBC Loan'), undefined)
+    const dec31Bills = dec31.buckets.find((b) => b.bucket === 'Bills Hub')!
+    assert.equal(dec31Bills.items.find((t) => t.name === 'RBC Loan (1 of 2)')?.amount, 141)
+    assert.equal(jan15.buckets.find((b) => b.bucket === 'Bills Hub')!.items.find((t) => t.name === 'RBC Loan (2 of 2)')?.amount, 141)
+
+    // Entering $100 cash still in Bills Hub (Send less) drops Bills Hub by $100, boosts JH Margin by +$100,
+    // and keeps RBC Loan (1 of 2) at its exact $141 PAD face value!
+    const baseSweep = dec31.buckets.find((b) => b.is_sweep)!.amount
+    const adjusted = applyBucketAdjustments({
+      proposal: dec31,
+      leftovers: { 'Bills Hub': { amount: 100, mode: 'top_up' } },
+      planItems: billsHubPlan,
+      phase: 'phase1',
+      debts: LIVE_DEBTS,
+    })
+    assert.equal(adjusted.buckets.find((b) => b.bucket === 'Bills Hub')!.amount, round2(dec31Bills.amount - 100))
+    assert.equal(adjusted.buckets.find((b) => b.is_sweep)!.amount, round2(baseSweep + 100))
+    assert.equal(adjusted.transfers.find((t) => t.name === 'RBC Loan (1 of 2)')?.amount, 141)
+  })
 })
 
 describe('allocations.projectDebtPayoff & computeRespLifetime', () => {
