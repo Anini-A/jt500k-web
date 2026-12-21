@@ -321,26 +321,37 @@ export default function AllocateView() {
   const hfDebtItems = data.planItems.filter((p) => p.stream_key === 'henriette_goals' && (p.phase === 'phase1' || p.phase === 'all'))
   const hfWealthItems = data.planItems.filter((p) => p.stream_key === 'henriette_goals' && p.phase === 'phase2')
 
-  const renderPlanRow = (it: AllocationPlanItem) => (
-    <div key={it.id} className="vision-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-      <div style={{ minWidth: 0 }}>
-        <div style={{ fontSize: 'var(--fs-sm)', fontWeight: 600 }}>{it.name}</div>
-        <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>
-          {it.bucket}{it.due_day ? ` · Day ${it.due_day}` : ''}{it.split_rule === 'flex_remainder' ? ' · auto remainder' : ''}
+  const renderPlanRow = (it: AllocationPlanItem) => {
+    const dueLabel = it.stream_key === 'henriette_goals' && it.due_day === 2
+      ? ' · Days 2 & 17'
+      : it.due_day
+        ? ` · Day ${it.due_day}`
+        : it.split_rule === 'cycle_1'
+          ? ' · 1st-half pay'
+          : it.split_rule === 'cycle_2'
+            ? ' · 2nd-half pay'
+            : ''
+    return (
+      <div key={it.id} className="vision-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontSize: 'var(--fs-sm)', fontWeight: 600 }}>{it.name}</div>
+          <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>
+            {it.bucket}{dueLabel}{it.split_rule === 'flex_remainder' ? ' · auto remainder' : ''}
+          </div>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+          <b style={{ fontSize: 'var(--fs-sm)' }}>{money(it.monthly_amount)}</b>
+          <button
+            onClick={() => setEditingItem(it)}
+            aria-label={`Edit ${it.name}`}
+            style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: 4 }}
+          >
+            <Pencil size={13} />
+          </button>
         </div>
       </div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-        <b style={{ fontSize: 'var(--fs-sm)' }}>{money(it.monthly_amount)}</b>
-        <button
-          onClick={() => setEditingItem(it)}
-          aria-label={`Edit ${it.name}`}
-          style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: 4 }}
-        >
-          <Pencil size={13} />
-        </button>
-      </div>
-    </div>
-  )
+    )
+  }
 
   return (
     <div style={{ display: 'grid', gap: 16 }}>
@@ -761,6 +772,8 @@ function InlinePlanForm({
         ) : (
           <select className="vision-input" value={splitRule} onChange={(e) => setSplitRule(e.target.value)}>
             <option value="auto">Auto by due day</option>
+            <option value="cycle_1">1st of month (Cycle 1)</option>
+            <option value="cycle_2">15th of month (Cycle 2)</option>
             <option value="50_50">50 / 50</option>
             <option value="custom_c1">Weighted</option>
             <option value="flex_remainder">Auto remainder</option>
