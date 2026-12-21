@@ -20,10 +20,6 @@ export interface PendingAction {
 export const timeOf = (at?: number) =>
   at ? new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).toLowerCase() : ''
 
-// strip markdown so speech reads naturally
-export const plain = (t: string) =>
-  t.replace(/\*\*/g, '').replace(/^#{1,6}\s+/gm, '').replace(/^\s*[*-]\s+/gm, '').replace(/`/g, '').trim()
-
 // Shown on an empty chat — the questions worth not typing. Kept to what the context can
 // answer from real figures rather than guess at.
 export const SUGGESTIONS = [
