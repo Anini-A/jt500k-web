@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next'
 import { Manrope } from 'next/font/google'
 import { Analytics } from '@vercel/analytics/next'
 import BottomNav from '@/components/BottomNav'
+import AddTransactionButton from '@/components/AddTransactionButton'
 import MomentBanner from '@/components/MomentBanner'
 import CapacitorInit from '@/components/CapacitorInit'
 import './globals.css'
@@ -44,6 +45,7 @@ export default function RootLayout({
       <body>
         {children}
         <MomentBanner />
+        <AddTransactionButton trigger={false} />
         <BottomNav />
         <CapacitorInit />
         <Analytics />

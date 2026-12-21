@@ -232,13 +232,28 @@ export default function HistoryPage() {
 
           {/* 2. Search Past Bills & Receipts */}
           <div className="vision-card" style={{ gap: 12 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <span style={{ fontSize: 'var(--fs-xs)', fontWeight: 600, color: 'var(--text-muted)' }}>
                 Search Past Bills &amp; Receipts
               </span>
-              <span style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text-muted)' }}>
-                {filtered.length.toLocaleString()} entries
-              </span>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <button
+                  type="button"
+                  className="vision-pill"
+                  onClick={() => { hapticTap(); window.dispatchEvent(new CustomEvent('open-add-import')) }}
+                  style={{ fontSize: 'var(--fs-2xs)', padding: '5px 11px' }}
+                >
+                  Card Drafts
+                </button>
+                <button
+                  type="button"
+                  className="vision-pill"
+                  onClick={() => { hapticTap(); window.dispatchEvent(new CustomEvent('open-add-transaction')) }}
+                  style={{ fontSize: 'var(--fs-2xs)', padding: '5px 11px' }}
+                >
+                  + Log
+                </button>
+              </div>
             </div>
 
             <div style={{ position: 'relative' }}>

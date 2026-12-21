@@ -27,16 +27,16 @@ export const plain = (t: string) =>
 // Shown on an empty chat — the questions worth not typing. Kept to what the context can
 // answer from real figures rather than guess at.
 export const SUGGESTIONS = [
-  'What can I afford right now?',
-  'How am I doing this month?',
-  'How is my debt payoff going?',
-  'Any surprises in my spending?',
-  'How am I doing toward 500K?',
+  'Walk me through our Dec 31 payday',
+  'When will we be debt-free?',
+  'How much did we spend on Food in 2026?',
+  'Log a December credit card expense',
+  'How are we tracking toward $500K?',
 ]
 
 export const GREETING: Msg = {
   role: 'assistant',
-  content: "Hi! I'm your finance assistant. Ask me anything about your income, spending, or your journey to $500K.",
+  content: "Hi! Ask me about your 2027 payday plan, debt-free timeline, past bills, or attach a credit card screenshot to log.",
 }
 
 export const STORE_KEY = 'jt-chats'

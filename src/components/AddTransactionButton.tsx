@@ -83,55 +83,61 @@ export default function AddTransactionButton({ trigger = true }: { trigger?: boo
                   <button type="button" className="modal-x" onClick={close} title="Close" aria-label="Close"><X size={17} /></button>
                 </div>
               </div>
-              <div className="tabs" style={{ padding: 3, marginTop: 12 }}>
-                <button className={`tab ${mode === 'single' ? 'tab-active' : ''}`} style={{ flex: 1, justifyContent: 'center', padding: '7px 8px', fontSize: 'var(--fs-sm)' }} onClick={() => setMode('single')}>
-                  <PencilLine size={14} /> Quick
+              <div className="liquid-seg" style={{ width: '100%', marginTop: 12 }}>
+                <button type="button" className={mode === 'single' ? 'active' : ''} style={{ flex: 1, justifyContent: 'center', fontSize: 'var(--fs-xs)' }} onClick={() => setMode('single')}>
+                  <PencilLine size={13} /> Quick
                 </button>
-                <button className={`tab ${mode === 'batch' ? 'tab-active' : ''}`} style={{ flex: 1, justifyContent: 'center', padding: '7px 8px', fontSize: 'var(--fs-sm)' }} onClick={() => setMode('batch')}>
-                  <ClipboardPaste size={14} /> Import
+                <button type="button" className={mode === 'batch' ? 'active' : ''} style={{ flex: 1, justifyContent: 'center', fontSize: 'var(--fs-xs)' }} onClick={() => setMode('batch')}>
+                  <ClipboardPaste size={13} /> Card Drafts
                 </button>
-                <button className={`tab ${mode === 'recurring' ? 'tab-active' : ''}`} style={{ flex: 1, justifyContent: 'center', padding: '7px 8px', fontSize: 'var(--fs-sm)' }} onClick={() => setMode('recurring')}>
-                  <Repeat size={14} /> Recurring
+                <button type="button" className={mode === 'recurring' ? 'active' : ''} style={{ flex: 1, justifyContent: 'center', fontSize: 'var(--fs-xs)' }} onClick={() => setMode('recurring')}>
+                  <Repeat size={13} /> Recurring
                 </button>
               </div>
             </div>
 
             {mode === 'single' && (
-              <QuickTab
-                cats={cats}
-                debts={debts}
-                openDebts={openDebts}
-                saving={saving}
-                setSaving={setSaving}
-                onClose={close}
-                resetSeq={resetSeq}
-              />
+              <div className="modal-scroll-body">
+                <QuickTab
+                  cats={cats}
+                  debts={debts}
+                  openDebts={openDebts}
+                  saving={saving}
+                  setSaving={setSaving}
+                  onClose={close}
+                  resetSeq={resetSeq}
+                />
+              </div>
             )}
 
             {mode === 'batch' && (
-              <ImportTab
-                cats={cats}
-                saving={saving}
-                setSaving={setSaving}
-                onClose={close}
-                showFlash={showFlash}
-                onRequestDelete={setConfirmDel}
-                resetSeq={resetSeq}
-              />
+              <div className="modal-scroll-body" style={{ display: 'flex', flexDirection: 'column' }}>
+                <ImportTab
+                  cats={cats}
+                  saving={saving}
+                  setSaving={setSaving}
+                  onClose={close}
+                  showFlash={showFlash}
+                  onRequestDelete={setConfirmDel}
+                  resetSeq={resetSeq}
+                />
+              </div>
             )}
 
             {mode === 'recurring' && (
-              <RecurringTab
-                cats={cats}
-                debts={debts}
-                openDebts={openDebts}
-                debtPaidOff={debtPaidOff}
-                saving={saving}
-                setSaving={setSaving}
-                onClose={close}
-                onRequestDelete={setConfirmDel}
-                resetSeq={resetSeq}
-              />
+              <div className="modal-scroll-body">
+                <RecurringTab
+                  cats={cats}
+                  debts={debts}
+                  openDebts={openDebts}
+                  debtPaidOff={debtPaidOff}
+                  saving={saving}
+                  setSaving={setSaving}
+                  onClose={close}
+                  onRequestDelete={setConfirmDel}
+                  resetSeq={resetSeq}
+                />
+              </div>
             )}
 
             {confirmDel && (
