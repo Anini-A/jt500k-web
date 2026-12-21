@@ -6,7 +6,14 @@
 export const ALLOCATION_START_MONTH = '2027-01'
 export const HISTORY_CUTOVER_DATE = '2026-12-31'
 
-export const SPENDING_HUBS = ['Bills Hub', 'Food Account', 'Car Account', 'Paycheque Hub'] as const
+export const SPENDING_HUBS = [
+  'Bills Hub',
+  'Food Account',
+  'Car Account',
+  'HF Personal',
+  'AJ Personal',
+  'Paycheque Hub',
+] as const
 export type SpendingHub = (typeof SPENDING_HUBS)[number]
 export type LeftoverMode = 'top_up' | 'roll_over'
 
@@ -15,14 +22,18 @@ export const DEFAULT_LEFTOVER_MODE: Record<string, LeftoverMode> = {
   'Paycheque Hub': 'top_up',
   'Car Account': 'roll_over',
   'Bills Hub': 'roll_over',
+  'HF Personal': 'roll_over',
+  'AJ Personal': 'roll_over',
 }
 
 export const ALL_PLAN_BUCKETS = [
   'Bills Hub',
   'Food Account',
   'Car Account',
+  'HF Personal',
+  'AJ Personal',
   'Paycheque Hub',
-  'Emergency HISA',
+  'HISA',
   'JH Margin',
   'RBC Loan',
   'TFSA',
@@ -426,8 +437,10 @@ function bucketSortRank(b: BucketSummary): number {
   if (b.bucket === 'Bills Hub') return 10
   if (b.bucket === 'Food Account') return 11
   if (b.bucket === 'Car Account') return 12
+  if (b.bucket === 'HF Personal') return 13
+  if (b.bucket === 'AJ Personal') return 14
   if (b.bucket === 'Paycheque Hub') return 20
-  if (b.bucket === 'Emergency HISA') return 30
+  if (b.bucket === 'HISA') return 30
   if (b.bucket === 'RBC Loan') return 31
   if (b.bucket === 'TFSA') return 32
   if (b.bucket === 'Travel Saving') return 33
@@ -562,9 +575,9 @@ function runSnowballWaterfall(opts: {
     const emergencyFund = opts.planItems.find((p) => p.linked_fund_id && /emergency/i.test(p.name))?.linked_fund_id ?? null
     transfers.push({
       item_id: null,
-      name: 'Debt-Free Overflow → Emergency HISA',
+      name: 'Debt-Free Overflow → HISA',
       category: 'Emergency fund',
-      bucket: 'Emergency HISA',
+      bucket: 'HISA',
       amount: poolLeft,
       due_day: null,
       rule: 'Debt-free surplus',

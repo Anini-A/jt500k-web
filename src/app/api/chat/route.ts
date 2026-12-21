@@ -359,7 +359,7 @@ ${blocks}`
 
 ALLOCATION-FIRST SYSTEM (starting 2027-01 — Unified 4-Account Household Cashflow, zero daily logging!):
 - Active Phase: ${allocPhase === 'phase1' ? 'Phase 1 (Debt Attack: RBC Loan Days 2 & 17 + every-payday Debt Snowball)' : 'Phase 2 (Wealth Surge: TFSAs + Travel + Emergency HISA)'}
-- 4 Real Spending Accounts: Paycheque Hub (landing hub; personal/fun/subs stay here, $773/mo) · Bills Hub (housing/utilities/Noah PADs, $2,922.27/mo) · Food Account ($1,200/mo) · Car Account (MPI Day 22 + gas + Uber, $400/mo)
+- Real Bank Accounts: Bills Hub ($2,905.27/mo: housing, utilities, gym & Noah PADs + Noah expenses) · Food Account ($1,200/mo) · Car Account ($400/mo: MPI Day 22, gas & Uber) · HF Personal ($460/mo: HF fun, HF personal care & $10 RBC fee) · AJ Personal ($210/mo: AJ fun & $10 RBC fee) · Paycheque Hub ($30/mo: stays in landing hub for Subs) · HISA ($500/mo: $400 Emergency Buffer + $100 Home Maintenance reserve, plus Phase 2 surge)
 - Unified Pay Schedule: AJ Pay semi-monthly (~$2,800 × 2) + HF Pay biweekly ($1,957.02 from Dec 24, 2026 — bonus 3-paycheque months in ${proj.bonus_months_in_year.join(', ')}) fund bills on or before due dates, split steady living & $400 Emergency Buffer evenly across all 4 regular paydays, and sweep every remaining dollar to Debt Snowball (Phase 1) or Emergency HISA Surge (Phase 2). CCB ($334.67/mo on 20th) goes 100% to Noah RESP.
 - Leftover Handling: Each of the 4 real accounts supports optional Leftover -> Top up less (redirects saved cash straight to Debt/HISA) vs Roll over (keeps cushion in account).
 - Non-Mortgage Debt-Free ETA: ${proj.debt_free_month || 'Already debt-free!'} (${proj.total_remaining > 0 ? `${money(proj.total_remaining)} left` : '$0 left'}; frees ${money(proj.monthly_unlocked)}/mo)

@@ -401,11 +401,13 @@ export default function AllocateView() {
   const subtitle = activeCycleView.cycle.coverage_label
 
   const accountGroups = [
-    { name: 'Bills Hub', caption: 'All housing, utility & Noah PAD bills + Noah expenses' },
+    { name: 'Bills Hub', caption: 'All housing, utility, gym & Noah PAD bills + Noah expenses' },
     { name: 'Food Account', caption: 'Groceries & eating out' },
     { name: 'Car Account', caption: 'MPI Day 22, gas, upkeep & Uber' },
-    { name: 'Paycheque Hub', caption: 'Stays in landing account (no transfer out)' },
-    { name: 'Emergency HISA', caption: 'Steady $100/payday safety net' },
+    { name: 'HF Personal', caption: 'Henriette fun money, personal care & RBC fee' },
+    { name: 'AJ Personal', caption: 'Jean fun money & RBC fee' },
+    { name: 'Paycheque Hub', caption: 'Stays in joint landing account — Subs Day 5' },
+    { name: 'HISA', caption: 'Dedicated HISA — $400 Emergency Buffer + $100 Home Maintenance' },
   ].map((g) => {
     const items = data.planItems.filter((p) => p.stream_key !== 'ccb' && p.phase === 'all' && p.bucket === g.name)
     const total = round2(items.reduce((s, x) => s + Number(x.monthly_amount), 0))
@@ -741,7 +743,7 @@ export default function AllocateView() {
                             </div>
                             <div style={{ fontSize: 'var(--fs-2xs)', color: loMode === 'top_up' ? 'var(--accent)' : 'var(--text-muted)', lineHeight: 1.4 }}>
                               {loMode === 'top_up'
-                                ? `Transfers ${money(b.amount)} to refill to ${money(b.planned_amount ?? b.amount)} · sends +${money(b.saved_to_goal ?? 0)} to ${data.phase === 'phase1' ? 'debt' : 'Emergency HISA'}.`
+                                ? `Transfers ${money(b.amount)} to refill to ${money(b.planned_amount ?? b.amount)} · sends +${money(b.saved_to_goal ?? 0)} to ${data.phase === 'phase1' ? 'debt' : 'HISA'}.`
                                 : `Transfers full ${money(b.amount)} · leaves ${money(b.available_in_account ?? b.amount)} ready in ${b.bucket}.`}
                             </div>
                           </div>
@@ -805,7 +807,7 @@ export default function AllocateView() {
             <div style={{ flexShrink: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
               <div className="liquid-seg">
                 <button className={planTab === 'accounts' ? 'active' : ''} onClick={() => { hapticSelect(); setPlanTab('accounts'); setEditingItem(null) }}>
-                  4 Accounts
+                  Accounts
                 </button>
                 <button className={planTab === 'goals' ? 'active' : ''} onClick={() => { hapticSelect(); setPlanTab('goals'); setEditingItem(null) }}>
                   Debt &amp; Wealth
@@ -962,7 +964,7 @@ function InlinePlanForm({
         <input className="vision-input" type="number" step="0.01" placeholder="Monthly $" value={monthly} onChange={(e) => setMonthly(e.target.value)} />
         <input className="vision-input" type="number" min="1" max="31" placeholder="Due day (optional)" value={dueDay} onChange={(e) => setDueDay(e.target.value)} />
         <select className="vision-input" value={phase} onChange={(e) => setPhase(e.target.value as 'all' | 'phase1' | 'phase2')}>
-          <option value="all">Every month (4 Accounts)</option>
+          <option value="all">Every month (Accounts)</option>
           <option value="phase1">While paying off debt</option>
           <option value="phase2">After debt is $0</option>
         </select>
