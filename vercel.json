@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "schedules": {
+    "payday-morning-push": {
+      "schedule": "0 8 * * *",
+      "timezone": "America/Winnipeg",
+      "path": "/api/push/cron",
+      "requestMethod": "POST"
+    }
+  }
+}

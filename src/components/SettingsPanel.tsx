@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { ChevronDown, Cloud, Download, ExternalLink, Eye, EyeOff, LogOut } from 'lucide-react'
+import { Bell, BellOff, ChevronDown, Cloud, Download, ExternalLink, Eye, EyeOff, LogOut } from 'lucide-react'
 import { useToast } from './Feedback'
 import { clearClientCaches, getJSON } from '@/lib/fresh'
 import { today } from '@/lib/date'
@@ -200,6 +200,9 @@ export default function SettingsPanel() {
         </button>
       </div>
 
+      {/* Payday Push Notifications (Home-Screen PWA) */}
+      <PushNotificationRow toast={toast} />
+
       {/* Active 2027 Plan Mode */}
       <div className="vision-row" style={{ display: 'grid', gap: 10 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
@@ -371,6 +374,191 @@ export default function SettingsPanel() {
       >
         <LogOut size={15} /> Sign out
       </button>
+    </div>
+  )
+}
+
+function urlBase64ToUint8Array(base64String: string): Uint8Array {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4)
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/')
+  const raw = atob(base64)
+  const out = new Uint8Array(raw.length)
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i)
+  return out
+}
+
+function PushNotificationRow({ toast }: { toast: (msg: string) => void }) {
+  const [supported, setSupported] = useState(true)
+  const [configured, setConfigured] = useState(false)
+  const [publicKey, setPublicKey] = useState<string | null>(null)
+  const [deviceCount, setDeviceCount] = useState(0)
+  const [endpoint, setEndpoint] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [ready, setReady] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    ;(async () => {
+      const hasPush = typeof window !== 'undefined'
+        && 'serviceWorker' in navigator
+        && 'PushManager' in window
+        && 'Notification' in window
+      if (active) setSupported(hasPush)
+
+      try {
+        const cfg = await getJSON('/api/push')
+        if (active && cfg && !cfg.error) {
+          setConfigured(!!cfg.configured)
+          setPublicKey(cfg.publicKey || null)
+          setDeviceCount(Number(cfg.deviceCount) || 0)
+        }
+      } catch { /* ignore */ }
+
+      if (hasPush) {
+        try {
+          const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' })
+          const sub = await reg.pushManager.getSubscription()
+          if (active && sub) setEndpoint(sub.endpoint)
+        } catch { /* ignore registration error */ }
+      }
+      if (active) setReady(true)
+    })()
+    return () => { active = false }
+  }, [])
+
+  const enable = async () => {
+    if (!publicKey || busy) return
+    setBusy(true)
+    try {
+      const perm = await Notification.requestPermission()
+      if (perm !== 'granted') {
+        toast('Notifications blocked — allow in iPhone Settings → Notifications.')
+        return
+      }
+      const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' })
+      await navigator.serviceWorker.ready
+      const sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(publicKey) as unknown as BufferSource,
+      })
+      const json = sub.toJSON()
+      const ua = typeof navigator !== 'undefined' ? navigator.userAgent : ''
+      const deviceLabel = /iPhone/i.test(ua) ? 'iPhone' : /iPad/i.test(ua) ? 'iPad' : /Android/i.test(ua) ? 'Android' : 'Browser'
+      const res = await fetch('/api/push', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'subscribe',
+          endpoint: json.endpoint,
+          keys: json.keys,
+          deviceLabel,
+        }),
+      })
+      const d = await res.json().catch(() => ({}))
+      if (!res.ok) { toast(d.error || 'Could not enable push notifications.'); return }
+      setEndpoint(sub.endpoint)
+      if (d.deviceCount != null) setDeviceCount(Number(d.deviceCount))
+      hapticSuccess()
+      toast('Payday notifications enabled!')
+    } catch (e: any) {
+      toast(e?.message || 'Could not enable push notifications.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const sendTest = async () => {
+    if (!endpoint || busy) return
+    setBusy(true)
+    try {
+      const res = await fetch('/api/push', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'test', endpoint }),
+      })
+      const d = await res.json().catch(() => ({}))
+      if (!res.ok) { toast(d.error || 'Could not send test alert.'); return }
+      hapticSuccess()
+      toast('Test notification sent!')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const disable = async () => {
+    if (!endpoint || busy) return
+    setBusy(true)
+    try {
+      const reg = await navigator.serviceWorker.getRegistration('/sw.js')
+      const sub = await reg?.pushManager.getSubscription()
+      const ep = sub?.endpoint || endpoint
+      if (sub) await sub.unsubscribe().catch(() => {})
+      const res = await fetch('/api/push', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'unsubscribe', endpoint: ep }),
+      })
+      const d = await res.json().catch(() => ({}))
+      setEndpoint(null)
+      if (d.deviceCount != null) setDeviceCount(Number(d.deviceCount))
+      toast('Payday notifications turned off on this device.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const subtitle = !ready
+    ? 'Checking device support…'
+    : !supported
+      ? 'Open Journey 500K from your Home Screen icon to enable iPhone push'
+      : !configured
+        ? 'Server push keys not configured yet'
+        : endpoint
+          ? `8:00 AM payday alerts · ${deviceCount} phone${deviceCount === 1 ? '' : 's'} connected`
+          : 'Free 8:00 AM alerts on payday mornings'
+
+  return (
+    <div className="vision-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+      <div style={{ minWidth: 0, flex: 1 }}>
+        <div style={{ fontSize: 'var(--fs-sm)', fontWeight: 600 }}>Payday Push</div>
+        <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', lineHeight: 1.35 }}>
+          {subtitle}
+        </div>
+      </div>
+      {ready && supported && configured && (
+        endpoint ? (
+          <div style={{ display: 'inline-flex', gap: 6, flexShrink: 0 }}>
+            <button
+              type="button"
+              className="vision-pill active"
+              disabled={busy}
+              onClick={sendTest}
+              style={{ fontSize: 'var(--fs-xs)', padding: '6px 12px' }}
+            >
+              <Bell size={13} /> Test
+            </button>
+            <button
+              type="button"
+              className="vision-pill"
+              disabled={busy}
+              onClick={disable}
+              style={{ fontSize: 'var(--fs-xs)', padding: '6px 12px' }}
+            >
+              <BellOff size={13} /> Off
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            className="vision-pill"
+            disabled={busy}
+            onClick={enable}
+            style={{ fontSize: 'var(--fs-xs)', padding: '7px 14px', flexShrink: 0 }}
+          >
+            <Bell size={14} /> {busy ? 'Enabling…' : 'Enable'}
+          </button>
+        )
+      )}
     </div>
   )
 }

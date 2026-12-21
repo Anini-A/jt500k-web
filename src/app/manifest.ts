@@ -9,9 +9,9 @@ export default function manifest(): MetadataRoute.Manifest {
     scope: '/',
     display: 'standalone',
     orientation: 'portrait',
-    // matches --page-plane, so the splash and status-bar tint sit on the app's own ground
-    background_color: '#f4f4f3',
-    theme_color: '#f4f4f3',
+    // matches Option B visionOS --page-plane
+    background_color: '#dfe3ea',
+    theme_color: '#dfe3ea',
     icons: [
       { src: '/icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
       { src: '/apple-icon', sizes: '180x180', type: 'image/png' },

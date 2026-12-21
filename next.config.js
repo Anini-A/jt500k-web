@@ -16,6 +16,7 @@ const nextConfig = {
       { source: '/transactions', headers: noStore },
       { source: '/settings', headers: noStore },
       { source: '/login', headers: noStore },
+      { source: '/sw.js', headers: noStore },
       { source: '/api/:path*', headers: noStore },
     ]
   },

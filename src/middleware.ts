@@ -16,9 +16,10 @@ export async function middleware(req: NextRequest) {
     return NextResponse.next() // gate disabled in non-production
   }
 
-  // Always allow the login page, the auth endpoint, and PWA metadata/icons.
+  // Always allow the login page, the auth endpoint, cron/export endpoints (self-authenticated via Bearer secret), and PWA assets.
   if (
     pathname === '/login' || pathname === '/api/auth' || pathname === '/api/export' ||
+    pathname === '/api/push/cron' || pathname === '/sw.js' ||
     pathname === '/manifest.webmanifest' || pathname === '/apple-icon' || pathname === '/icon.svg'
   ) {
     return NextResponse.next()
