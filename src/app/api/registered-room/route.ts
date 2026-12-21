@@ -44,7 +44,7 @@ export async function GET(req: NextRequest) {
       (q) => q.eq('type', 'savings').eq('category', 'AN Saving').lte('date', HISTORY_CUTOVER_DATE),
     ),
     supabaseAdmin.from('payday_runs').select('month, status, transfers')
-      .eq('status', 'funded')
+      .in('status', ['draft', 'funded'])
       .gte('month', ALLOCATION_START_MONTH)
       .then((r) => r, () => ({ data: [] as any[] })),
   ])
@@ -61,6 +61,7 @@ export async function GET(req: NextRequest) {
     const transfers: TransferLine[] = Array.isArray(r.transfers) ? r.transfers : []
     const inYear = String(r.month || '').slice(0, 4) === String(year)
     for (const t of transfers) {
+      if (t.completed === false) continue
       if (!t.registered_slot) continue
       const amt = Number(t.amount) || 0
       if (amt <= 0) continue

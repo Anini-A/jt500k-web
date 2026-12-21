@@ -127,30 +127,43 @@ export default function AllocateView() {
 
   useEffect(() => {
     if (!activeCycleView) return
-    setDepositInput(String(activeCycleView.run ? activeCycleView.run.actual_income : activeCycleView.cycle.default_amount))
-    setBucketOverrides({})
+    const run = activeCycleView.run
+    setDepositInput(String(run ? run.actual_income : activeCycleView.cycle.default_amount))
     setLeftoverInputs({})
     setExpandedBucket(null)
     setEditingFunded(false)
-    if (activeCycleView.run) {
+
+    if (run?.status === 'funded') {
+      setBucketOverrides({})
       setCheckedBuckets(new Set(activeCycleView.proposal.buckets.map((b) => b.bucket)))
+    } else if (run?.status === 'draft') {
+      // Restore checked state & custom non-sweep bucket overrides from saved partial draft
+      const savedBuckets = activeCycleView.proposal.buckets
+      setCheckedBuckets(new Set(savedBuckets.filter((b) => b.all_completed).map((b) => b.bucket)))
+      const overrides: Record<string, string> = {}
+      for (const b of savedBuckets) {
+        if (!b.is_sweep && b.amount > 0) overrides[b.bucket] = String(b.amount)
+      }
+      setBucketOverrides(overrides)
     } else {
+      setBucketOverrides({})
       setCheckedBuckets(new Set())
     }
-  }, [activeCycleView?.cycle.month, activeCycleView?.cycle.cycle_key, activeCycleView?.run?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [activeCycleView?.cycle.month, activeCycleView?.cycle.cycle_key, activeCycleView?.run?.id, activeCycleView?.run?.status]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Starting debts right BEFORE the active cycle runs (for accurate live snowball rebalancing)
   const { baseProposal, debtsBeforeActive } = useMemo<{ baseProposal: CycleProposal | null; debtsBeforeActive: DebtBalance[] }>(() => {
     if (!data || !activeCycleView) return { baseProposal: null, debtsBeforeActive: [] }
     const activeKey = activeCycleView.cycle.cycle_key
-    const isReEditing = !!activeCycleView.run && editingFunded
+    const run = activeCycleView.run
+    const isReEditing = !!run && (editingFunded || run.status === 'draft')
     const income = Math.max(0, round2(parseFloat(depositInput) || 0))
 
-    // If re-editing an already-confirmed cycle, restore its own saved debt payments back onto the starting balances
+    // Restore completed debt payments from the active run (when editing funded or continuing a partial draft)
     const startDebts: DebtBalance[] = data.debts.map((d) => ({ ...d }))
-    if (isReEditing && activeCycleView.run) {
-      for (const t of activeCycleView.run.transfers) {
-        if (!t.debt_name) continue
+    if (isReEditing && run) {
+      for (const t of run.transfers) {
+        if (t.completed === false || !t.debt_name) continue
         const found = startDebts.find((d) => normKey(d.name) === normKey(t.debt_name))
         if (found) found.remaining = round2(found.remaining + (Number(t.amount) || 0))
         else startDebts.push({ name: t.debt_name, remaining: round2(Number(t.amount) || 0) })
@@ -181,7 +194,18 @@ export default function AllocateView() {
     for (const cv of data.cycles) {
       if (cv.cycle.cycle_key === activeKey) break
       if (cv.cycle.role === 'ccb') continue
-      if (fundedRunsByCycleKey[cv.cycle.cycle_key]) continue
+      if (fundedRunsByCycleKey[cv.cycle.cycle_key]) {
+        const earlierRun = fundedRunsByCycleKey[cv.cycle.cycle_key]!
+        if (earlierRun.status === 'draft') {
+          for (const t of earlierRun.transfers) {
+            if (t.completed === false && t.debt_name) {
+              const d = preDebts.find((x) => normKey(x.name) === normKey(t.debt_name))
+              if (d) d.remaining = round2(Math.max(0, d.remaining - t.amount))
+            }
+          }
+        }
+        continue
+      }
       const earlier = map[cv.cycle.cycle_key]
       if (!earlier) continue
       for (const t of earlier.transfers) {
@@ -194,7 +218,8 @@ export default function AllocateView() {
     return { baseProposal: map[activeKey] ?? null, debtsBeforeActive: preDebts }
   }, [data, activeCycleView, depositInput, editingFunded])
 
-  const isFundedLocked = !!activeCycleView?.run && !editingFunded
+  const isFundedLocked = activeCycleView?.run?.status === 'funded' && !editingFunded
+  const isDraftRun = activeCycleView?.run?.status === 'draft'
 
   // Apply Leftover (Top up less / Roll over) + manual amount overrides live into Goal Sweep
   const proposal = useMemo<CycleProposal | null>(() => {
@@ -240,6 +265,9 @@ export default function AllocateView() {
   }, [baseProposal, data, isFundedLocked, leftoverInputs, leftoverModes, bucketOverrides, debtsBeforeActive])
 
   const allChecked = !!proposal && proposal.buckets.length > 0 && proposal.buckets.every((b) => checkedBuckets.has(b.bucket))
+  const checkedSum = proposal
+    ? round2(proposal.buckets.filter((b) => checkedBuckets.has(b.bucket)).reduce((s, b) => s + b.amount, 0))
+    : 0
 
   const switchMonth = (delta: number) => {
     const next = addMonthsYM(month, delta)
@@ -260,10 +288,21 @@ export default function AllocateView() {
     })
   }
 
-  const handleConfirm = async () => {
+  const saveAllocation = async (mode: 'all' | 'partial_draft' | 'close_partial') => {
     if (!activeCycleView || !proposal) return
     const income = Math.max(0, round2(parseFloat(depositInput) || 0))
     if (income <= 0) { toast('Enter the deposit amount first.'); return }
+
+    const status: 'draft' | 'funded' = mode === 'partial_draft' ? 'draft' : 'funded'
+    const transfers = mode === 'all'
+      ? proposal.transfers.map((t) => ({ ...t, completed: true }))
+      : mode === 'partial_draft'
+        ? proposal.transfers.map((t) => ({ ...t, completed: checkedBuckets.has(t.bucket.trim()) }))
+        : proposal.transfers
+            .filter((t) => checkedBuckets.has(t.bucket.trim()))
+            .map((t) => ({ ...t, completed: true }))
+
+    const completedTransfers = transfers.filter((t) => t.completed !== false)
 
     setBusy(true)
     try {
@@ -272,21 +311,39 @@ export default function AllocateView() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'confirm_cycle',
+          status,
           month: activeCycleView.cycle.month,
           cycle_key: activeCycleView.cycle.cycle_key,
           stream_key: activeCycleView.cycle.stream_key,
           pay_date: activeCycleView.cycle.pay_date,
           actual_income: income,
-          transfers: proposal.transfers,
+          transfers,
         }),
       })
       if (!res.ok) { toast((await res.json().catch(() => ({}))).error || 'Could not save.'); return }
       hapticSuccess()
-      emitMoment(buildAllocationMoment({
-        cycle: activeCycleView.cycle,
-        transfers: proposal.transfers,
-        phase2Ready: proposal.phase2_ready,
-      }))
+      if (mode === 'partial_draft') {
+        const wiped = completedTransfers.filter((t) => t.wipes_out_debt && t.debt_name)
+        if (wiped.length > 0) {
+          emitMoment(buildAllocationMoment({
+            cycle: activeCycleView.cycle,
+            transfers: completedTransfers,
+            phase2Ready: false,
+          }))
+        } else {
+          emitMoment({
+            kind: 'encourage',
+            title: 'Progress saved',
+            body: `${checkedBuckets.size} of ${proposal.buckets.length} transfers recorded (${money(checkedSum)}) — remaining items stay open for later.`,
+          })
+        }
+      } else {
+        emitMoment(buildAllocationMoment({
+          cycle: activeCycleView.cycle,
+          transfers: completedTransfers,
+          phase2Ready: mode === 'all' && proposal.phase2_ready,
+        }))
+      }
       setEditingFunded(false)
       await load(month)
       window.dispatchEvent(new CustomEvent('allocation-updated'))
@@ -490,7 +547,8 @@ export default function AllocateView() {
       <div className="chip-scroll" style={{ padding: '2px 0' }}>
         {data.cycles.map((cv) => {
           const active = cv.cycle.cycle_key === activeCycleView.cycle.cycle_key
-          const done = !!cv.run
+          const done = cv.run?.status === 'funded'
+          const partial = cv.run?.status === 'draft'
           return (
             <button
               key={cv.cycle.cycle_key}
@@ -499,6 +557,7 @@ export default function AllocateView() {
               style={{ flexShrink: 0, fontSize: 'var(--fs-xs)', padding: '9px 15px' }}
             >
               {done && <span style={{ color: '#10b981', fontWeight: 800 }}>✓</span>}
+              {partial && <span style={{ color: 'var(--warning)', fontWeight: 800 }}>◐</span>}
               {cv.cycle.short_label}
             </button>
           )
@@ -516,9 +575,11 @@ export default function AllocateView() {
               {subtitle}
             </div>
           </div>
-          {isFundedLocked && (
+          {isFundedLocked ? (
             <span className="liquid-badge income">Done ✓</span>
-          )}
+          ) : isDraftRun ? (
+            <span className="liquid-badge warning">Partial · {checkedBuckets.size}/{proposal.buckets.length}</span>
+          ) : null}
         </div>
 
         {/* Deposit Received */}
@@ -567,6 +628,7 @@ export default function AllocateView() {
             <span>Transfers</span>
             <span style={{ fontWeight: 600, color: allChecked ? 'var(--accent)' : 'var(--text-muted)' }}>
               {checkedBuckets.size} of {proposal.buckets.length} checked
+              {checkedBuckets.size > 0 && !allChecked ? ` · ${money(checkedSum)}` : ''}
             </span>
           </div>
         )}
@@ -771,7 +833,7 @@ export default function AllocateView() {
           })}
         </div>
 
-        {/* Primary Monochrome Action */}
+        {/* Primary Monochrome Action — supports full, staged partial, and close-with-checked */}
         {isFundedLocked ? (
           <div style={{ display: 'flex', gap: 8, justifyContent: 'center', paddingTop: 2 }}>
             <button className="vision-pill" onClick={() => setEditingFunded(true)} style={{ fontSize: 'var(--fs-xs)' }}>
@@ -781,16 +843,65 @@ export default function AllocateView() {
               Undo Allocation
             </button>
           </div>
+        ) : checkedBuckets.size === 0 ? (
+          <div style={{ display: 'grid', gap: 8 }}>
+            <button className="vision-cta" disabled={busy} onClick={() => saveAllocation('all')} style={{ width: '100%' }}>
+              {busy ? 'Saving…' : 'Mark All Allocated ✓'}
+            </button>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
+              {isDraftRun && (
+                <button className="vision-pill" disabled={busy} onClick={handleUndo} style={{ fontSize: 'var(--fs-xs)', color: 'var(--expense-ink)' }}>
+                  Undo Partial
+                </button>
+              )}
+              {editingFunded && (
+                <button className="vision-pill" onClick={() => setEditingFunded(false)} style={{ fontSize: 'var(--fs-xs)' }}>
+                  Cancel
+                </button>
+              )}
+            </div>
+          </div>
+        ) : !allChecked ? (
+          <div style={{ display: 'grid', gap: 8 }}>
+            <button className="vision-cta" disabled={busy} onClick={() => saveAllocation('partial_draft')} style={{ width: '100%' }}>
+              {busy ? 'Saving…' : `Save ${checkedBuckets.size} of ${proposal.buckets.length} Allocated (${money(checkedSum)}) ✓`}
+            </button>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
+              <button className="vision-pill" disabled={busy} onClick={() => saveAllocation('close_partial')} style={{ fontSize: 'var(--fs-xs)' }}>
+                Close payday with these {checkedBuckets.size} only
+              </button>
+              <button className="vision-pill" disabled={busy} onClick={() => saveAllocation('all')} style={{ fontSize: 'var(--fs-xs)' }}>
+                Mark all {proposal.buckets.length} allocated
+              </button>
+              {isDraftRun && (
+                <button className="vision-pill" disabled={busy} onClick={handleUndo} style={{ fontSize: 'var(--fs-xs)', color: 'var(--expense-ink)' }}>
+                  Undo Partial
+                </button>
+              )}
+              {editingFunded && (
+                <button className="vision-pill" onClick={() => setEditingFunded(false)} style={{ fontSize: 'var(--fs-xs)' }}>
+                  Cancel
+                </button>
+              )}
+            </div>
+          </div>
         ) : (
           <div style={{ display: 'grid', gap: 8 }}>
-            <button className="vision-cta" disabled={busy} onClick={handleConfirm} style={{ width: '100%' }}>
-              {busy ? 'Saving…' : allChecked ? 'Mark Allocated ✓' : 'Mark All Allocated ✓'}
+            <button className="vision-cta" disabled={busy} onClick={() => saveAllocation('all')} style={{ width: '100%' }}>
+              {busy ? 'Saving…' : 'Mark Allocated ✓'}
             </button>
-            {editingFunded && (
-              <button className="vision-pill" onClick={() => setEditingFunded(false)} style={{ justifySelf: 'center', fontSize: 'var(--fs-xs)' }}>
-                Cancel
-              </button>
-            )}
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
+              {isDraftRun && (
+                <button className="vision-pill" disabled={busy} onClick={handleUndo} style={{ fontSize: 'var(--fs-xs)', color: 'var(--expense-ink)' }}>
+                  Undo Partial
+                </button>
+              )}
+              {editingFunded && (
+                <button className="vision-pill" onClick={() => setEditingFunded(false)} style={{ fontSize: 'var(--fs-xs)' }}>
+                  Cancel
+                </button>
+              )}
+            </div>
           </div>
         )}
       </div>
@@ -867,7 +978,7 @@ export default function AllocateView() {
                       )}
                     </div>
                     <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', lineHeight: 1.4 }}>
-                      RBC Loan hits on Days 2 &amp; 17; every remaining dollar on every payday sweeps smallest-balance-first until debt is $0.
+                      RBC Loan hits Days 2 &amp; 17, Land Jacqueville 🇨🇮 (~$600 FX-adjustable) hits Day 25, and every remaining dollar on every payday sweeps smallest-balance-first until debt is $0.
                     </div>
                     <div style={{ display: 'grid', gap: 6 }}>
                       {debtPlanItems.map(renderPlanRow)}

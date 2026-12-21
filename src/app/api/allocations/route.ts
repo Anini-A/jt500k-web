@@ -274,11 +274,13 @@ export async function GET(req: NextRequest) {
       })
     }
 
-    // Monthly funded summary totals for selected month
+    // Monthly completed summary totals for selected month (includes completed items from partial draft runs)
+    const monthSavedRuns = allRuns.filter((r) => r.month === month && (r.status === 'funded' || r.status === 'draft'))
     const monthFundedRuns = allRuns.filter((r) => r.month === month && r.status === 'funded')
     let fundedLiving = 0, fundedDebt = 0, fundedWealth = 0
-    for (const r of monthFundedRuns) {
+    for (const r of monthSavedRuns) {
       for (const t of r.transfers) {
+        if (t.completed === false) continue
         const amt = Number(t.amount) || 0
         if (t.debt_name) fundedDebt += amt
         else if (t.registered_slot || t.fund_id) fundedWealth += amt
@@ -330,12 +332,17 @@ export async function POST(req: NextRequest) {
       const streamKey = String(b.stream_key || '')
       const payDate = String(b.pay_date || serverToday())
       const actualIncome = round2(Number(b.actual_income) || 0)
+      const status = b.status === 'draft' ? 'draft' : 'funded'
       const transfers: TransferLine[] = Array.isArray(b.transfers) ? b.transfers : []
       if (!/^\d{4}-\d{2}$/.test(month) || !cycleKey || !streamKey || actualIncome < 0) {
         return NextResponse.json({ error: 'Invalid cycle payload' }, { status: 400 })
       }
       const cleanTransfers = transfers
-        .map((t) => ({ ...t, amount: round2(Number(t.amount) || 0) }))
+        .map((t) => ({
+          ...t,
+          amount: round2(Number(t.amount) || 0),
+          completed: t.completed !== false,
+        }))
         .filter((t) => t.amount > 0)
 
       const { data: run, error } = await supabaseAdmin
@@ -348,7 +355,7 @@ export async function POST(req: NextRequest) {
             stream_key: streamKey,
             pay_date: /^\d{4}-\d{2}-\d{2}$/.test(payDate) ? payDate : serverToday(),
             actual_income: actualIncome,
-            status: 'funded',
+            status,
             transfers: cleanTransfers,
             notes: b.notes ? String(b.notes).trim() : null,
             confirmed_at: new Date().toISOString(),
@@ -359,10 +366,10 @@ export async function POST(req: NextRequest) {
         .single()
       if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 
-      // Replace linked reserve_entries cleanly (idempotent on re-confirm)
+      // Replace linked reserve_entries cleanly — only completed transfers credit Reserves!
       await supabaseAdmin.from('reserve_entries').delete().eq('payday_run_id', run.id)
       const reserveRows = cleanTransfers
-        .filter((t) => t.fund_id && t.amount > 0)
+        .filter((t) => t.completed !== false && t.fund_id && t.amount > 0)
         .map((t) => ({
           household_id: hh.id,
           fund_id: t.fund_id!,

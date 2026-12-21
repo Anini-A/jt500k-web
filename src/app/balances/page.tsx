@@ -61,6 +61,7 @@ export default function BalancesPage() {
   const [newDebtName, setNewDebtName] = useState('')
   const [newDebtAmt, setNewDebtAmt] = useState('')
   const [reconcileDraft, setReconcileDraft] = useState<Record<string, string>>({})
+  const [payDraft, setPayDraft] = useState<Record<string, string>>({})
 
   const [openFundId, setOpenFundId] = useState<string | null>(null)
   const [fundAction, setFundAction] = useState<{ id: string; kind: 'add' | 'spend' } | null>(null)
@@ -147,6 +148,47 @@ export default function BalancesPage() {
   const openSheet = (sheet: DetailSheet) => {
     hapticTap()
     setActiveSheet(sheet)
+  }
+
+  const submitDebtPayment = async (d: Debt) => {
+    const amt = parseFloat(payDraft[d.id] || '')
+    if (!(amt > 0)) { toast('Enter a payment amount.'); return }
+    setBusy(true)
+    try {
+      const res = await fetch('/api/transactions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          date: today(),
+          type: 'expense',
+          category: 'Debt Repayment',
+          description: d.name,
+          amount: amt,
+        }),
+      })
+      if (!res.ok) { toast('Could not log payment.'); return }
+      const cleanName = cleanDebtLabel(d.name)
+      const left = Math.max(0, d.remaining - amt)
+      setPayDraft((p) => ({ ...p, [d.id]: '' }))
+      hapticSuccess()
+      if (left <= 0.009) {
+        emitMoment({
+          kind: 'celebrate',
+          title: `${cleanName} is paid off!`,
+          body: `${money(amt)} logged — crossed off your list for good.`,
+          suggestion: pickCelebrationIdea(d.name, activeDebts.length === 1),
+        })
+      } else {
+        emitMoment({
+          kind: 'encourage',
+          title: 'Payment logged',
+          body: `${money(amt)} sent toward ${cleanName} — ${money(left)} left.`,
+        })
+      }
+      await load()
+      window.dispatchEvent(new CustomEvent('allocation-updated'))
+      window.dispatchEvent(new CustomEvent('transaction-added'))
+    } finally { setBusy(false) }
   }
 
   const submitReconcile = async (d: Debt) => {
@@ -484,21 +526,51 @@ export default function BalancesPage() {
                         </button>
 
                         {open && (
-                          <div style={{ paddingTop: 8, borderTop: '1px solid var(--border)', display: 'grid', gap: 8 }}>
-                            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                              <input
-                                className="vision-input"
-                                type="number"
-                                step="0.01"
-                                value={reconcileDraft[d.id] ?? String(d.remaining)}
-                                onChange={(e) => setReconcileDraft((p) => ({ ...p, [d.id]: e.target.value }))}
-                                aria-label={`Actual balance for ${d.name}`}
-                                style={{ flex: 1, height: 36, fontSize: 'var(--fs-sm)' }}
-                              />
-                              <button className="vision-cta" disabled={busy} onClick={() => submitReconcile(d)} style={{ padding: '7px 14px', fontSize: 'var(--fs-xs)' }}>
-                                Reconcile
-                              </button>
+                          <div style={{ paddingTop: 8, borderTop: '1px solid var(--border)', display: 'grid', gap: 9 }}>
+                            <div style={{ display: 'grid', gap: 4 }}>
+                              <span style={{ fontSize: 'var(--fs-2xs)', fontWeight: 600, color: 'var(--text-muted)' }}>
+                                Send / log payment
+                              </span>
+                              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                                <div style={{ position: 'relative', flex: 1 }}>
+                                  <span style={{ position: 'absolute', left: 10, top: 8.5, fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', fontWeight: 600 }}>$</span>
+                                  <input
+                                    className="vision-input"
+                                    type="number"
+                                    step="0.01"
+                                    placeholder={d.name.toLowerCase().includes('jacqueville') ? 'e.g. 600' : 'Amount'}
+                                    value={payDraft[d.id] ?? ''}
+                                    onChange={(e) => setPayDraft((p) => ({ ...p, [d.id]: e.target.value }))}
+                                    aria-label={`Payment amount for ${d.name}`}
+                                    style={{ height: 36, paddingLeft: 22, fontSize: 'var(--fs-sm)' }}
+                                  />
+                                </div>
+                                <button className="vision-cta" disabled={busy} onClick={() => submitDebtPayment(d)} style={{ padding: '7px 14px', fontSize: 'var(--fs-xs)' }}>
+                                  Log payment
+                                </button>
+                              </div>
                             </div>
+
+                            <div style={{ display: 'grid', gap: 4 }}>
+                              <span style={{ fontSize: 'var(--fs-2xs)', fontWeight: 600, color: 'var(--text-muted)' }}>
+                                Or set exact remaining balance
+                              </span>
+                              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                                <input
+                                  className="vision-input"
+                                  type="number"
+                                  step="0.01"
+                                  value={reconcileDraft[d.id] ?? String(d.remaining)}
+                                  onChange={(e) => setReconcileDraft((p) => ({ ...p, [d.id]: e.target.value }))}
+                                  aria-label={`Actual balance for ${d.name}`}
+                                  style={{ flex: 1, height: 36, fontSize: 'var(--fs-sm)' }}
+                                />
+                                <button className="vision-pill" disabled={busy} onClick={() => submitReconcile(d)} style={{ padding: '7px 14px', fontSize: 'var(--fs-xs)' }}>
+                                  Reconcile
+                                </button>
+                              </div>
+                            </div>
+
                             {d.history?.slice(0, 5).map((p) => (
                               <div key={p.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>
                                 <span>{p.date}{p.source === 'allocation' ? ' · Payday' : ''}</span>

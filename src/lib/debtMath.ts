@@ -1,6 +1,6 @@
 import { supabaseAdmin } from '@/lib/supabase'
 import { fetchAllRows } from '@/lib/fetchAll'
-import { ALLOCATION_START_MONTH, HISTORY_CUTOVER_DATE, normKey, round2, type TransferLine } from '@/lib/allocations'
+import { ALLOCATION_START_MONTH, normKey, round2, type TransferLine } from '@/lib/allocations'
 
 export interface UnifiedDebtPayment {
   id: string
@@ -25,16 +25,16 @@ export interface UnifiedDebtRow {
 
 /**
  * Load all debts with repayment totals spanning:
- *   - Historical transactions (category = 'Debt Repayment', date <= 2026-12-31)
- *   - Confirmed allocation-first payday runs (month >= 2027-01, status = 'funded')
+ *   - Historical & manual debt repayment transactions (category = 'Debt Repayment')
+ *   - Completed transfers from allocation-first payday runs (status in ['draft', 'funded'], completed !== false)
  */
 export async function loadUnifiedDebts(): Promise<UnifiedDebtRow[]> {
   const [{ data: debts, error }, txPays, runsRes] = await Promise.all([
     supabaseAdmin.from('debts').select('*').order('created_at'),
     fetchAllRows<any>('transactions', 'id, description, amount, date, type', (q) =>
-      q.eq('category', 'Debt Repayment').lte('date', HISTORY_CUTOVER_DATE)),
+      q.eq('category', 'Debt Repayment')),
     supabaseAdmin.from('payday_runs').select('id, month, pay_date, status, transfers')
-      .eq('status', 'funded')
+      .in('status', ['draft', 'funded'])
       .gte('month', ALLOCATION_START_MONTH)
       .then((r) => r, () => ({ data: [] as any[] })),
   ])
@@ -66,6 +66,7 @@ export async function loadUnifiedDebts(): Promise<UnifiedDebtRow[]> {
     const transfers: TransferLine[] = Array.isArray(run.transfers) ? run.transfers : []
     for (let idx = 0; idx < transfers.length; idx++) {
       const t = transfers[idx]
+      if (t.completed === false) continue
       const amt = round2(Number(t.amount) || 0)
       if (!t.debt_name || amt <= 0) continue
       push(t.debt_name, {

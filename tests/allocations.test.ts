@@ -55,7 +55,8 @@ const PLAN: AllocationPlanItem[] = [
   // Phase 1 Debt items
   { id: 'p24a', phase: 'phase1', stream_key: 'household', name: 'RBC Loan (1 of 2)', category: 'Debt Repayment', bucket: 'RBC Loan', monthly_amount: 141, due_day: 2, split_rule: 'auto', cycle_1_amount: null, linked_debt_name: 'HF RBC Loan - Dad support', linked_fund_id: null, linked_registered: null, sort: 100, active: true, notes: null },
   { id: 'p24b', phase: 'phase1', stream_key: 'household', name: 'RBC Loan (2 of 2)', category: 'Debt Repayment', bucket: 'RBC Loan', monthly_amount: 141, due_day: 17, split_rule: 'auto', cycle_1_amount: null, linked_debt_name: 'HF RBC Loan - Dad support', linked_fund_id: null, linked_registered: null, sort: 101, active: true, notes: null },
-  { id: 'p25', phase: 'phase1', stream_key: 'household', name: 'Debt Snowball', category: 'Debt Repayment', bucket: 'JH Margin', monthly_amount: 3536.77, due_day: null, split_rule: 'debt_snowball', cycle_1_amount: null, linked_debt_name: '*snowball*', linked_fund_id: null, linked_registered: null, sort: 102, active: true, notes: null },
+  { id: 'p25', phase: 'phase1', stream_key: 'household', name: 'Land Jacqueville 🇨🇮', category: 'Debt Repayment', bucket: 'Land Jacqueville 🇨🇮', monthly_amount: 600, due_day: 25, split_rule: 'auto', cycle_1_amount: null, linked_debt_name: 'JH Margin - Land purchase Jacqueville 🇨🇮', linked_fund_id: null, linked_registered: null, sort: 102, active: true, notes: null },
+  { id: 'p25b', phase: 'phase1', stream_key: 'household', name: 'Debt Snowball', category: 'Debt Repayment', bucket: 'JH Margin', monthly_amount: 2936.77, due_day: null, split_rule: 'debt_snowball', cycle_1_amount: null, linked_debt_name: '*snowball*', linked_fund_id: null, linked_registered: null, sort: 103, active: true, notes: null },
   // Phase 2 Wealth items
   { id: 'p27', phase: 'phase2', stream_key: 'household', name: 'HF TFSA', category: 'HF Saving', bucket: 'TFSA', monthly_amount: 1400, due_day: null, split_rule: 'auto', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: null, linked_registered: null, sort: 110, active: true, notes: null },
   { id: 'p28', phase: 'phase2', stream_key: 'household', name: 'JL TFSA', category: 'JA Saving', bucket: 'TFSA', monthly_amount: 1400, due_day: null, split_rule: 'auto', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: null, linked_registered: null, sort: 111, active: true, notes: null },
@@ -117,19 +118,26 @@ describe('allocations.computeMonthProposals (unified 4-account engine)', () => {
     assert.equal(sumBucket('Paycheque Hub'), 30)
     assert.equal(sumBucket('HISA'), 500)
     assert.equal(sumBucket('RBC Loan'), 282)
-    assert.equal(sumBucket('JH Margin'), 3536.77)
+    assert.equal(sumBucket('Land Jacqueville 🇨🇮'), 600)
+    assert.equal(sumBucket('JH Margin'), 2936.77)
 
     // Zero shortfalls across all 5 Jan events
     for (const c of jan) {
       assert.equal(map[c.cycle_key].shortfall, 0, `${c.short_label} should have $0 shortfall`)
     }
 
-    // Dec 31 (AJ Pay) wipes out Marcelle computer right away!
+    // Dec 31 (AJ Pay) wipes out Marcelle computer right away and rolls excess to Landscaping!
     const dec31 = map['jean_c1']
     const marcelle = dec31.transfers.find((t) => t.debt_name === 'JH Margin - Marcelle computer')!
     assert.equal(marcelle.amount, 442.76)
     assert.equal(marcelle.wipes_out_debt, true)
+    assert.ok(dec31.transfers.some((t) => t.debt_name === 'JH Margin - Landscaping'))
     assert.equal(dec31.buckets.find((b) => b.bucket === 'Paycheque Hub')?.is_keep_in_hub, true)
+
+    // HF Pay Jan 21 carries the dedicated $600 Land Jacqueville remittance row
+    const jan21 = map['henriette_2']
+    const landRow = jan21.buckets.find((b) => b.bucket === 'Land Jacqueville 🇨🇮')!
+    assert.equal(landRow.amount, 600)
 
     // Every dated bill is assigned on or before its due day
     for (const c of jan.filter((x) => x.role !== 'ccb')) {
@@ -201,6 +209,68 @@ describe('allocations.applyBucketAdjustments (Leftover Top Up Less vs Roll Over)
     })
     assert.equal(boostedFood.buckets.find((b) => b.bucket === 'Food Account')!.amount, round2(baseFood + 80))
     assert.equal(boostedFood.buckets.find((b) => b.is_sweep)!.amount, round2(baseSweep - 80))
+  })
+
+  it('rebalances Land Jacqueville FX edits automatically into JH Margin snowball', () => {
+    const jan = generateMonthCycles('2027-01', STREAMS)
+    const jan21 = computeMonthProposals({ month: '2027-01', cycles: jan, planItems: PLAN, phase: 'phase1', debts: LIVE_DEBTS })['henriette_2']
+    const baseSweep = jan21.buckets.find((b) => b.is_sweep)!.amount
+
+    // Lower FX rate ($586 sent instead of $600) -> +$14 flows to JH Margin snowball
+    const lowerFx = applyBucketAdjustments({
+      proposal: jan21,
+      manualOverrides: { 'Land Jacqueville 🇨🇮': 586 },
+      planItems: PLAN,
+      phase: 'phase1',
+      debts: LIVE_DEBTS,
+    })
+    assert.equal(lowerFx.buckets.find((b) => b.bucket === 'Land Jacqueville 🇨🇮')!.amount, 586)
+    assert.equal(lowerFx.buckets.find((b) => b.is_sweep)!.amount, round2(baseSweep + 14))
+
+    // Higher FX rate ($615 sent instead of $600) -> -$15 trimmed from JH Margin snowball
+    const higherFx = applyBucketAdjustments({
+      proposal: jan21,
+      manualOverrides: { 'Land Jacqueville 🇨🇮': 615 },
+      planItems: PLAN,
+      phase: 'phase1',
+      debts: LIVE_DEBTS,
+    })
+    assert.equal(higherFx.buckets.find((b) => b.bucket === 'Land Jacqueville 🇨🇮')!.amount, 615)
+    assert.equal(higherFx.buckets.find((b) => b.is_sweep)!.amount, round2(baseSweep - 15))
+  })
+
+  it('handles partial draft runs without double-counting completed debt transfers', () => {
+    const jan = generateMonthCycles('2027-01', STREAMS)
+    const baseMap = computeMonthProposals({ month: '2027-01', cycles: jan, planItems: PLAN, phase: 'phase1', debts: LIVE_DEBTS })
+    const dec31 = baseMap['jean_c1']
+    // Simulate Dec 31 saved as partial draft: RBC Loan completed, JH Margin sweep NOT completed yet
+    const draftTransfers = dec31.transfers.map((t) => ({ ...t, completed: t.bucket !== 'JH Margin' }))
+    const debtsAfterPartial = LIVE_DEBTS.map((d) =>
+      d.name === 'HF RBC Loan - Dad support' ? { ...d, remaining: round2(d.remaining - 141) } : { ...d },
+    )
+    const partialMap = computeMonthProposals({
+      month: '2027-01',
+      cycles: jan,
+      fundedRunsByCycleKey: {
+        jean_c1: {
+          month: '2027-01',
+          cycle_key: 'jean_c1',
+          stream_key: 'jean_living',
+          pay_date: '2026-12-31',
+          actual_income: 2800,
+          status: 'draft',
+          transfers: draftTransfers,
+        },
+      },
+      planItems: PLAN,
+      phase: 'phase1',
+      debts: debtsAfterPartial,
+    })
+    // Dec 31 stays partial and Marcelle is still pending
+    assert.equal(partialMap['jean_c1'].buckets.find((b) => b.bucket === 'RBC Loan')?.all_completed, true)
+    assert.equal(partialMap['jean_c1'].buckets.find((b) => b.bucket === 'JH Margin')?.all_completed, false)
+    // Subsequent payday (Jan 7) reflects Marcelle already scheduled in draft (no double payment)
+    assert.equal(partialMap['henriette_1'].transfers.some((t) => t.debt_name === 'JH Margin - Marcelle computer'), false)
   })
 })
 

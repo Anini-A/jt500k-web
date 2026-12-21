@@ -34,8 +34,9 @@ export const ALL_PLAN_BUCKETS = [
   'AJ Personal',
   'Paycheque Hub',
   'HISA',
-  'JH Margin',
   'RBC Loan',
+  'Land Jacqueville 🇨🇮',
+  'JH Margin',
   'TFSA',
   'Travel Saving',
   'Noah RESP',
@@ -98,6 +99,7 @@ export interface TransferLine {
   debt_name: string | null
   fund_id: string | null
   registered_slot: string | null
+  completed?: boolean
   is_flex?: boolean
   is_sweep?: boolean
   wipes_out_debt?: boolean
@@ -114,6 +116,8 @@ export interface BucketSummary {
   is_flex: boolean
   is_sweep?: boolean
   is_keep_in_hub?: boolean
+  all_completed?: boolean
+  some_completed?: boolean
   min_due_day: number | null
   planned_amount?: number
   leftover_amount?: number
@@ -442,6 +446,7 @@ function bucketSortRank(b: BucketSummary): number {
   if (b.bucket === 'Paycheque Hub') return 20
   if (b.bucket === 'HISA') return 30
   if (b.bucket === 'RBC Loan') return 31
+  if (b.bucket === 'Land Jacqueville 🇨🇮') return 31.5
   if (b.bucket === 'TFSA') return 32
   if (b.bucket === 'Travel Saving') return 33
   if (b.bucket === 'Noah RESP') return 34
@@ -482,12 +487,18 @@ export function aggregateBuckets(transfers: TransferLine[]): BucketSummary[] {
       }
     }
   }
-  return [...map.values()].sort((a, b) => {
-    const ra = bucketSortRank(a)
-    const rb = bucketSortRank(b)
-    if (ra !== rb) return ra - rb
-    return b.amount - a.amount
-  })
+  return [...map.values()]
+    .map((b) => ({
+      ...b,
+      all_completed: b.items.every((t) => t.completed !== false),
+      some_completed: b.items.some((t) => t.completed !== false),
+    }))
+    .sort((a, b) => {
+      const ra = bucketSortRank(a)
+      const rb = bucketSortRank(b)
+      if (ra !== rb) return ra - rb
+      return b.amount - a.amount
+    })
 }
 
 /** Split an amount into `count` shares summing to `total` to the exact cent. */
@@ -555,7 +566,11 @@ function runSnowballWaterfall(opts: {
         item_id: item.id,
         name: d.name,
         category: item.category,
-        bucket: d.name.toLowerCase().includes('rbc') ? 'RBC Loan' : item.bucket,
+        bucket: d.name.toLowerCase().includes('rbc')
+          ? 'RBC Loan'
+          : d.name.toLowerCase().includes('jacqueville')
+            ? 'Land Jacqueville 🇨🇮'
+            : item.bucket,
         amount: pay,
         due_day: null,
         rule: wipes ? 'Final debt wiped out!' : 'Debt rollover',
@@ -863,11 +878,23 @@ export function computeMonthProposals(opts: {
       opts.incomesByCycleKey?.[c.cycle_key] ?? (existingRun ? existingRun.actual_income : c.default_amount),
     ))
 
-    // For already-confirmed runs, preserve their exact saved transfers snapshot without double-decrementing workingDebts
+    // For already-saved runs (funded or draft), preserve saved transfers snapshot.
+    // On draft partial runs, advance workingDebts ONLY by uncompleted transfers (since completed ones are already deducted in DB).
     if (existingRun && existingRun.transfers.length > 0) {
       const transfers = existingRun.transfers
+      if (existingRun.status === 'draft') {
+        for (const t of transfers) {
+          if (t.completed === false && t.debt_name) {
+            const d = workingDebts.find((x) => normKey(x.name) === normKey(t.debt_name))
+            if (d) d.remaining = round2(Math.max(0, d.remaining - t.amount))
+          }
+        }
+      }
       const coreSubtotal = round2(transfers.filter((t) => !isSweepTransfer(t)).reduce((s, t) => s + t.amount, 0))
       const flexAmt = round2(transfers.filter((t) => t.is_flex).reduce((s, t) => s + t.amount, 0))
+      const allDone = existingRun.status === 'funded'
+      const completedCount = aggregateBuckets(transfers).filter((b) => b.all_completed).length
+      const totalBuckets = aggregateBuckets(transfers).length
       results[c.cycle_key] = {
         cycle: c,
         actual_income: income,
@@ -878,7 +905,7 @@ export function computeMonthProposals(opts: {
         transfers,
         buckets: aggregateBuckets(transfers),
         phase2_ready: false,
-        headline_note: 'Allocated and saved.',
+        headline_note: allDone ? 'Allocated and saved.' : `Partial · ${completedCount} of ${totalBuckets} allocated.`,
       }
       continue
     }
