@@ -10,7 +10,7 @@ import {
   ALLOCATION_START_MONTH,
   HISTORY_CUTOVER_DATE,
   addMonthsYM,
-  computeCycleProposal,
+  computeMonthProposals,
   computeRespLifetime,
   generateMonthCycles,
   pickUpNextCycle,
@@ -334,7 +334,15 @@ ${blocks}`
     const upNext = pickUpNextCycle(todayStr, cycs, fundedKeys)
     const debtBals = (debts ?? []).map((d) => ({ name: d.name as string, remaining: debtRemainingOf(d) })).filter((d) => d.remaining > 0.009)
     const proj = projectDebtPayoff({ startMonth: startM, streams, planItems: items, debts: debtBals, fundedRuns: runs })
-    const prop = upNext ? computeCycleProposal({ cycle: upNext, actualIncome: upNext.default_amount, planItems: items, phase: allocPhase, debts: debtBals }) : null
+    const prop = upNext
+      ? computeMonthProposals({
+          month: upNext.month,
+          cycles: cycs.filter((c) => c.month === upNext.month),
+          planItems: items,
+          phase: allocPhase,
+          debts: debtBals,
+        })[upNext.cycle_key] ?? null
+      : null
 
     const respTx = txns.filter((t: any) => t.category === 'AN Saving' && t.type === 'savings' && t.date <= HISTORY_CUTOVER_DATE)
       .reduce((s: number, t: any) => s + (Number(t.amount) || 0), 0)
@@ -349,9 +357,11 @@ ${blocks}`
 
     allocationSection = `
 
-ALLOCATION-FIRST SYSTEM (starting 2027-01 — replaces manual daily transaction logging!):
-- Active Phase: ${allocPhase === 'phase1' ? 'Phase 1 (Debt Attack: Henriette pays RBC Loan + JH Margin Snowball)' : 'Phase 2 (Wealth Surge: TFSAs + Travel + Emergency HISA)'}
-- Streams: Jean semi-monthly (~$2,800 × 2 covers Core Living, Emergency Buffer is the flex remainder valve) · Henriette biweekly ($1,957.02 every 14 days from Dec 24, 2026 — bonus 3-paycheque months in ${proj.bonus_months_in_year.join(', ')}) · Option B CCB ($334.67/mo -> 100% Noah RESP)
+ALLOCATION-FIRST SYSTEM (starting 2027-01 — Unified 4-Account Household Cashflow, zero daily logging!):
+- Active Phase: ${allocPhase === 'phase1' ? 'Phase 1 (Debt Attack: RBC Loan Days 2 & 17 + every-payday Debt Snowball)' : 'Phase 2 (Wealth Surge: TFSAs + Travel + Emergency HISA)'}
+- 4 Real Spending Accounts: Paycheque Hub (landing hub; personal/fun/subs stay here, $773/mo) · Bills Hub (housing/utilities/Noah PADs, $2,922.27/mo) · Food Account ($1,200/mo) · Car Account (MPI Day 22 + gas + Uber, $400/mo)
+- Unified Pay Schedule: AJ Pay semi-monthly (~$2,800 × 2) + HF Pay biweekly ($1,957.02 from Dec 24, 2026 — bonus 3-paycheque months in ${proj.bonus_months_in_year.join(', ')}) fund bills on or before due dates, split steady living & $400 Emergency Buffer evenly across all 4 regular paydays, and sweep every remaining dollar to Debt Snowball (Phase 1) or Emergency HISA Surge (Phase 2). CCB ($334.67/mo on 20th) goes 100% to Noah RESP.
+- Leftover Handling: Each of the 4 real accounts supports optional Leftover -> Top up less (redirects saved cash straight to Debt/HISA) vs Roll over (keeps cushion in account).
 - Non-Mortgage Debt-Free ETA: ${proj.debt_free_month || 'Already debt-free!'} (${proj.total_remaining > 0 ? `${money(proj.total_remaining)} left` : '$0 left'}; frees ${money(proj.monthly_unlocked)}/mo)
 ${upNext && prop ? `- UP NEXT PAYDAY: ${upNext.month} ${upNext.label} on ${upNext.pay_date} (default pay ${money(upNext.default_amount)})\n  Transfers: ${prop.buckets.map((b) => `${b.bucket} ${money(b.amount)}`).join(' · ')}` : ''}
 - Noah RESP Lifetime Cap (Option B): ${money(respLife.lifetime_contributed)} / $50,000 lifetime (${money(respLife.unmatched_used)} of $14,000 unmatched cushion used; dial back to $208.33/mo by ${respLife.dial_back_year ?? 'N/A'} to capture all $7,200 lifetime CESG grants)

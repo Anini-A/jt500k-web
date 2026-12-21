@@ -1,8 +1,34 @@
-// Pure allocation-first scheduling, payday split, snowball waterfall,
+// Pure unified household allocation engine, payday scheduling,
+// on-time dated bill assignment, backward pre-funding guard,
+// every-payday debt snowball waterfall, Leftover Top-Up/Roll-Over,
 // debt-free trajectory, and RESP lifetime cushion math. Zero DB deps.
 
 export const ALLOCATION_START_MONTH = '2027-01'
 export const HISTORY_CUTOVER_DATE = '2026-12-31'
+
+export const SPENDING_HUBS = ['Bills Hub', 'Food Account', 'Car Account', 'Paycheque Hub'] as const
+export type SpendingHub = (typeof SPENDING_HUBS)[number]
+export type LeftoverMode = 'top_up' | 'roll_over'
+
+export const DEFAULT_LEFTOVER_MODE: Record<string, LeftoverMode> = {
+  'Food Account': 'top_up',
+  'Paycheque Hub': 'top_up',
+  'Car Account': 'roll_over',
+  'Bills Hub': 'roll_over',
+}
+
+export const ALL_PLAN_BUCKETS = [
+  'Bills Hub',
+  'Food Account',
+  'Car Account',
+  'Paycheque Hub',
+  'Emergency HISA',
+  'JH Margin',
+  'RBC Loan',
+  'TFSA',
+  'Travel Saving',
+  'Noah RESP',
+] as const
 
 export type StreamCadence = 'semi_monthly' | 'biweekly' | 'monthly'
 export type StreamRole = 'living' | 'goals' | 'ccb'
@@ -62,6 +88,7 @@ export interface TransferLine {
   fund_id: string | null
   registered_slot: string | null
   is_flex?: boolean
+  is_sweep?: boolean
   wipes_out_debt?: boolean
   is_overflow?: boolean
 }
@@ -74,7 +101,20 @@ export interface BucketSummary {
   fund_id: string | null
   registered_slot: string | null
   is_flex: boolean
+  is_sweep?: boolean
+  is_keep_in_hub?: boolean
   min_due_day: number | null
+  planned_amount?: number
+  leftover_amount?: number
+  leftover_mode?: LeftoverMode
+  saved_to_goal?: number
+  available_in_account?: number
+  sweep_delta?: number
+}
+
+export interface BucketLeftoverInput {
+  amount: number
+  mode: LeftoverMode
 }
 
 export interface PaydayCycle {
@@ -240,11 +280,11 @@ export function generateMonthCycles(month: string, streams: AllocationStream[]):
   const dim = daysInMonthYM(month)
   const startOfMonth = ymdLocal(y, m, 1)
   const endOfMonth = ymdLocal(y, m, dim)
+  const mShort = monthShortLabel(month)
   const cycles: PaydayCycle[] = []
 
   for (const s of active) {
     if (s.cadence === 'semi_monthly') {
-      // Cycle 1: funded by last weekday of PRIOR month (e.g. 2026-12-31 funds Jan 1–14, 2027)
       const prevYM = addMonthsYM(month, -1)
       const prevDim = daysInMonthYM(prevYM)
       const { y: py, m: pm } = parseMonthYM(prevYM)
@@ -259,14 +299,13 @@ export function generateMonthCycles(month: string, streams: AllocationStream[]):
         owner: s.owner,
         label: `AJ Pay · ${c1Short}`,
         short_label: `AJ Pay · ${c1Short}`,
-        coverage_label: `Covers ${monthShortLabel(month)} 1–14 living & bills`,
+        coverage_label: '',
         pay_date: c1Date,
         default_amount: Number(s.default_amount),
         is_bonus_paycheque: false,
         cycle_index: 1,
       })
 
-      // Cycle 2: funded by 15th (or prior Friday)
       const c2Date = prevWeekday(ymdLocal(y, m, 15))
       const c2Short = shortDateLabel(c2Date)
       cycles.push({
@@ -278,7 +317,7 @@ export function generateMonthCycles(month: string, streams: AllocationStream[]):
         owner: s.owner,
         label: `AJ Pay · ${c2Short}`,
         short_label: `AJ Pay · ${c2Short}`,
-        coverage_label: `Covers ${monthShortLabel(month)} 15–${dim} living & bills`,
+        coverage_label: '',
         pay_date: c2Date,
         default_amount: Number(s.default_amount),
         is_bonus_paycheque: false,
@@ -287,7 +326,6 @@ export function generateMonthCycles(month: string, streams: AllocationStream[]):
     } else if (s.cadence === 'biweekly') {
       const anchor = s.anchor_date || '2026-12-24'
       let cursor = anchor
-      // Step cursor safely backward before startOfMonth if needed
       while (cursor > startOfMonth) cursor = addDaysISO(cursor, -14)
       while (cursor < startOfMonth) cursor = addDaysISO(cursor, 14)
 
@@ -305,9 +343,7 @@ export function generateMonthCycles(month: string, streams: AllocationStream[]):
           owner: s.owner,
           label: `HF Pay · ${dShort}`,
           short_label: isBonus ? `HF Pay · ${dShort} ✨` : `HF Pay · ${dShort}`,
-          coverage_label: isBonus
-            ? '3rd paycheque bonus · 100% accelerates goal'
-            : 'Debt paydown (smallest balance first)',
+          coverage_label: isBonus ? '3rd paycheque bonus · 100% accelerates goal' : '',
           pay_date: cursor,
           default_amount: Number(s.default_amount),
           is_bonus_paycheque: isBonus,
@@ -337,7 +373,28 @@ export function generateMonthCycles(month: string, streams: AllocationStream[]):
     }
   }
 
-  return cycles.sort((a, b) => (a.pay_date < b.pay_date ? -1 : a.pay_date > b.pay_date ? 1 : a.cycle_index - b.cycle_index))
+  // Chronological order; same-day non-CCB paydays put larger deposit first (e.g. Apr 15 AJ $2,800 before HF $1,957.02)
+  cycles.sort((a, b) => {
+    if (a.pay_date !== b.pay_date) return a.pay_date < b.pay_date ? -1 : 1
+    if ((a.role === 'ccb') !== (b.role === 'ccb')) return a.role === 'ccb' ? 1 : -1
+    if (b.default_amount !== a.default_amount) return b.default_amount - a.default_amount
+    return a.cycle_index - b.cycle_index
+  })
+
+  // Natural chronological coverage window labels for regular non-CCB paydays
+  const regular = cycles.filter((c) => c.role !== 'ccb' && !c.is_bonus_paycheque)
+  regular.forEach((c, idx) => {
+    const winStart = idx === 0 || c.pay_date < startOfMonth ? 1 : Math.max(1, Number(c.pay_date.slice(8, 10)))
+    let winEnd = dim
+    const nextDifferent = regular.slice(idx + 1).find((n) => n.pay_date > c.pay_date)
+    if (nextDifferent) {
+      winEnd = Math.max(winStart, Number(nextDifferent.pay_date.slice(8, 10)) - 1)
+    }
+    const span = winStart === winEnd ? `${mShort} ${winStart}` : `${mShort} ${winStart}–${winEnd}`
+    c.coverage_label = `Covers ${span} bills, living & goals`
+  })
+
+  return cycles
 }
 
 /** Find the earliest unfunded cycle across target months, starting at 2027-01. */
@@ -346,7 +403,12 @@ export function pickUpNextCycle(
   cycles: PaydayCycle[],
   fundedKeys: Set<string>,
 ): PaydayCycle | null {
-  const ordered = [...cycles].sort((a, b) => (a.pay_date < b.pay_date ? -1 : a.pay_date > b.pay_date ? 1 : a.cycle_index - b.cycle_index))
+  const ordered = [...cycles].sort((a, b) => {
+    if (a.pay_date !== b.pay_date) return a.pay_date < b.pay_date ? -1 : 1
+    if ((a.role === 'ccb') !== (b.role === 'ccb')) return a.role === 'ccb' ? 1 : -1
+    if (b.default_amount !== a.default_amount) return b.default_amount - a.default_amount
+    return a.cycle_index - b.cycle_index
+  })
   if (todayISO <= HISTORY_CUTOVER_DATE) {
     const firstJan = ordered.find((c) => c.month === ALLOCATION_START_MONTH && !fundedKeys.has(`${c.month}:${c.cycle_key}`))
     if (firstJan) return firstJan
@@ -355,13 +417,32 @@ export function pickUpNextCycle(
   return unfunded[0] ?? ordered[0] ?? null
 }
 
-/** Aggregate transfer lines into bank destination buckets. */
+function isSweepTransfer(t: TransferLine): boolean {
+  return !!(t.is_sweep || t.is_overflow || t.rule === 'Debt snowball' || t.rule === 'Snowball target' || t.rule === 'Snowball payoff!' || t.rule === 'Final debt wiped out!' || t.rule === 'Debt rollover' || t.rule === 'Debt-free surplus' || t.rule === 'Goal sweep' || t.rule === 'Bonus 3rd paycheque surge')
+}
+
+function bucketSortRank(b: BucketSummary): number {
+  if (b.is_sweep) return 40
+  if (b.bucket === 'Bills Hub') return 10
+  if (b.bucket === 'Food Account') return 11
+  if (b.bucket === 'Car Account') return 12
+  if (b.bucket === 'Paycheque Hub') return 20
+  if (b.bucket === 'Emergency HISA') return 30
+  if (b.bucket === 'RBC Loan') return 31
+  if (b.bucket === 'TFSA') return 32
+  if (b.bucket === 'Travel Saving') return 33
+  if (b.bucket === 'Noah RESP') return 34
+  return 15
+}
+
+/** Aggregate transfer lines into bank destination buckets in natural payday order. */
 export function aggregateBuckets(transfers: TransferLine[]): BucketSummary[] {
   const map = new Map<string, BucketSummary>()
   for (const t of transfers) {
     if (t.amount <= 0) continue
     const key = t.bucket.trim()
     const existing = map.get(key)
+    const sweep = isSweepTransfer(t)
     if (!existing) {
       map.set(key, {
         bucket: key,
@@ -371,6 +452,8 @@ export function aggregateBuckets(transfers: TransferLine[]): BucketSummary[] {
         fund_id: t.fund_id,
         registered_slot: t.registered_slot,
         is_flex: !!t.is_flex,
+        is_sweep: sweep,
+        is_keep_in_hub: key === 'Paycheque Hub',
         min_due_day: t.due_day,
       })
     } else {
@@ -380,308 +463,505 @@ export function aggregateBuckets(transfers: TransferLine[]): BucketSummary[] {
       if (!existing.fund_id && t.fund_id) existing.fund_id = t.fund_id
       if (!existing.registered_slot && t.registered_slot) existing.registered_slot = t.registered_slot
       if (t.is_flex) existing.is_flex = true
+      if (sweep) existing.is_sweep = true
       if (t.due_day != null && (existing.min_due_day == null || t.due_day < existing.min_due_day)) {
         existing.min_due_day = t.due_day
       }
     }
   }
-  return [...map.values()].sort((a, b) => b.amount - a.amount)
+  return [...map.values()].sort((a, b) => {
+    const ra = bucketSortRank(a)
+    const rb = bucketSortRank(b)
+    if (ra !== rb) return ra - rb
+    return b.amount - a.amount
+  })
+}
+
+/** Split an amount into `count` shares summing to `total` to the exact cent. */
+function splitEvenly(total: number, count: number): number[] {
+  if (count <= 0) return []
+  const cents = Math.round(total * 100)
+  const base = Math.floor(cents / count)
+  const rem = cents - base * count
+  return Array.from({ length: count }, (_, i) => (i === count - 1 ? base + rem : base) / 100)
+}
+
+/** Run Debt Snowball waterfall (smallest balance first) across live debts. */
+function runSnowballWaterfall(opts: {
+  pool: number
+  snowballItem: AllocationPlanItem | null
+  liveDebts: DebtBalance[]
+  reservedDebtNames: Set<string>
+  planItems: AllocationPlanItem[]
+}): { transfers: TransferLine[]; poolLeft: number; phase2Ready: boolean } {
+  let poolLeft = round2(Math.max(0, opts.pool))
+  const transfers: TransferLine[] = []
+  const item = opts.snowballItem
+  if (!item || poolLeft <= 0) {
+    const anyLeft = opts.liveDebts.some((d) => d.remaining > 0.009)
+    return { transfers, poolLeft, phase2Ready: !anyLeft }
+  }
+
+  const candidates = opts.liveDebts
+    .filter((d) => d.remaining > 0.009 && !opts.reservedDebtNames.has(normKey(d.name)))
+    .sort((a, b) => a.remaining - b.remaining)
+
+  for (const d of candidates) {
+    if (poolLeft <= 0) break
+    const pay = round2(Math.min(poolLeft, d.remaining))
+    const wipes = pay >= d.remaining - 0.009
+    d.remaining = round2(Math.max(0, d.remaining - pay))
+    poolLeft = round2(poolLeft - pay)
+    transfers.push({
+      item_id: item.id,
+      name: d.name,
+      category: item.category,
+      bucket: item.bucket,
+      amount: pay,
+      due_day: null,
+      rule: wipes ? 'Snowball payoff!' : 'Snowball target',
+      debt_name: d.name,
+      fund_id: null,
+      registered_slot: null,
+      is_sweep: true,
+      wipes_out_debt: wipes,
+    })
+  }
+
+  if (poolLeft > 0) {
+    const leftoverReserved = opts.liveDebts
+      .filter((d) => d.remaining > 0.009)
+      .sort((a, b) => a.remaining - b.remaining)
+    for (const d of leftoverReserved) {
+      if (poolLeft <= 0) break
+      const pay = round2(Math.min(poolLeft, d.remaining))
+      const wipes = pay >= d.remaining - 0.009
+      d.remaining = round2(Math.max(0, d.remaining - pay))
+      poolLeft = round2(poolLeft - pay)
+      transfers.push({
+        item_id: item.id,
+        name: d.name,
+        category: item.category,
+        bucket: d.name.toLowerCase().includes('rbc') ? 'RBC Loan' : item.bucket,
+        amount: pay,
+        due_day: null,
+        rule: wipes ? 'Final debt wiped out!' : 'Debt rollover',
+        debt_name: d.name,
+        fund_id: null,
+        registered_slot: null,
+        is_sweep: true,
+        wipes_out_debt: wipes,
+      })
+    }
+  }
+
+  const anyDebtLeft = opts.liveDebts.some((d) => d.remaining > 0.009)
+  const phase2Ready = !anyDebtLeft
+
+  if (poolLeft > 0) {
+    const emergencyFund = opts.planItems.find((p) => p.linked_fund_id && /emergency/i.test(p.name))?.linked_fund_id ?? null
+    transfers.push({
+      item_id: null,
+      name: 'Debt-Free Overflow → Emergency HISA',
+      category: 'Emergency fund',
+      bucket: 'Emergency HISA',
+      amount: poolLeft,
+      due_day: null,
+      rule: 'Debt-free surplus',
+      debt_name: null,
+      fund_id: emergencyFund,
+      registered_slot: null,
+      is_flex: true,
+      is_sweep: true,
+      is_overflow: true,
+    })
+    poolLeft = 0
+  }
+
+  return { transfers, poolLeft, phase2Ready }
+}
+
+interface SlotAssignment {
+  item: AllocationPlanItem
+  amount: number
+  isDated: boolean
+  isPhase2Goal: boolean
+  rule: string
 }
 
 /**
- * Compute proposed transfers for a single payday cycle given actual income,
- * plan items, active phase, and live remaining debt balances.
+ * Unified chronological household allocation engine for a full month.
+ * Assigns every dated bill to the latest regular payday on or before its due date,
+ * divides steady living + buffer evenly across regular paydays, backward pre-funds
+ * any overloaded payday, and sweeps remaining dollars on every payday (plus 100% of
+ * bonus 3rd paycheques) to Debt Snowball (Phase 1) or Emergency HISA Surge (Phase 2).
  */
-export function computeCycleProposal(opts: {
-  cycle: PaydayCycle
-  actualIncome: number
+export function computeMonthProposals(opts: {
+  month: string
+  cycles: PaydayCycle[]
+  incomesByCycleKey?: Record<string, number>
+  fundedRunsByCycleKey?: Record<string, PaydayRunRecord | null>
   planItems: AllocationPlanItem[]
   phase: AllocationPhase
   debts: DebtBalance[]
-}): CycleProposal {
-  const { cycle, planItems, phase } = opts
-  const income = Math.max(0, round2(opts.actualIncome))
-  const items = [...planItems]
-    .filter((i) => i.active && i.stream_key === cycle.stream_key && (i.phase === 'all' || i.phase === phase))
+}): Record<string, CycleProposal> {
+  const { month, planItems, phase } = opts
+  const { y, m } = parseMonthYM(month)
+  const dim = daysInMonthYM(month)
+  const results: Record<string, CycleProposal> = {}
+
+  const ordered = [...opts.cycles].sort((a, b) => {
+    if (a.pay_date !== b.pay_date) return a.pay_date < b.pay_date ? -1 : 1
+    if ((a.role === 'ccb') !== (b.role === 'ccb')) return a.role === 'ccb' ? 1 : -1
+    if (b.default_amount !== a.default_amount) return b.default_amount - a.default_amount
+    return a.cycle_index - b.cycle_index
+  })
+
+  // 1. Handle CCB cycles independently (100% -> Noah RESP)
+  const ccbItems = planItems.filter((i) => i.active && i.stream_key === 'ccb' && (i.phase === 'all' || i.phase === phase))
+  for (const c of ordered.filter((x) => x.role === 'ccb')) {
+    const run = opts.fundedRunsByCycleKey?.[c.cycle_key] ?? null
+    const income = Math.max(0, round2(
+      opts.incomesByCycleKey?.[c.cycle_key] ?? (run ? run.actual_income : c.default_amount),
+    ))
+    const transfers: TransferLine[] = run && run.transfers.length > 0
+      ? run.transfers
+      : ccbItems.length > 0 && income > 0
+        ? [{
+            item_id: ccbItems[0].id,
+            name: ccbItems[0].name,
+            category: ccbItems[0].category,
+            bucket: ccbItems[0].bucket,
+            amount: income,
+            due_day: ccbItems[0].due_day,
+            rule: 'Option B · Full CCB → RESP',
+            debt_name: null,
+            fund_id: ccbItems[0].linked_fund_id,
+            registered_slot: ccbItems[0].linked_registered,
+          }]
+        : []
+    results[c.cycle_key] = {
+      cycle: c,
+      actual_income: income,
+      core_subtotal: income,
+      flex_amount: 0,
+      shortfall: 0,
+      unallocated: 0,
+      transfers,
+      buckets: aggregateBuckets(transfers),
+      phase2_ready: false,
+      headline_note: 'Full CCB deposit routed to Noah’s RESP.',
+    }
+  }
+
+  // 2. Partition all active non-CCB household items
+  const nonCcbCycles = ordered.filter((x) => x.role !== 'ccb')
+  if (nonCcbCycles.length === 0) return results
+
+  const regular = nonCcbCycles.filter((x) => !x.is_bonus_paycheque)
+  const R = regular.length
+  const householdItems = planItems
+    .filter((i) => i.active && i.stream_key !== 'ccb' && (i.phase === 'all' || i.phase === phase))
     .sort((a, b) => a.sort - b.sort)
 
-  const liveDebts = opts.debts.map((d) => ({ name: d.name, remaining: Math.max(0, round2(d.remaining)) }))
-  const findDebt = (name: string | null) => liveDebts.find((d) => normKey(d.name) === normKey(name))
+  const snowballItem = householdItems.find((i) => i.split_rule === 'debt_snowball' || i.linked_debt_name === '*snowball*') ?? null
+  const flexSweepItem = householdItems.find((i) => i.split_rule === 'flex_remainder') ?? null
+  const reservedDebtNames = new Set(
+    householdItems.filter((i) => i.linked_debt_name && i.linked_debt_name !== '*snowball*').map((i) => normKey(i.linked_debt_name)),
+  )
 
-  const transfers: TransferLine[] = []
-  let flexItems: AllocationPlanItem[] = []
-  let snowballItem: AllocationPlanItem | null = null
-  let phase2Ready = false
+  const datedItems: AllocationPlanItem[] = []
+  const steadyItems: AllocationPlanItem[] = []
+  const phase2GoalItems: AllocationPlanItem[] = []
 
-  if (cycle.role === 'living') {
-    for (const it of items) {
-      if (it.split_rule === 'flex_remainder') {
-        flexItems.push(it)
-        continue
-      }
-      let amt = 0
-      let rule = ''
-      if (it.split_rule === 'auto') {
-        if (it.due_day != null && it.due_day < 15) {
-          amt = cycle.cycle_index === 1 ? it.monthly_amount : 0
-          rule = `Due day ${it.due_day} → Cycle 1`
-        } else if (it.due_day != null && it.due_day >= 15) {
-          amt = cycle.cycle_index === 2 ? it.monthly_amount : 0
-          rule = `Due day ${it.due_day} → Cycle 2`
-        } else {
-          amt = round2(it.monthly_amount / 2)
-          rule = '50 / 50 split'
-        }
-      } else if (it.split_rule === 'cycle_1') {
-        amt = cycle.cycle_index === 1 ? it.monthly_amount : 0
-        rule = 'Cycle 1 only'
+  for (const it of householdItems) {
+    if (it.id === snowballItem?.id || it.id === flexSweepItem?.id) continue
+    if (it.phase === 'phase2' && !it.linked_debt_name) {
+      phase2GoalItems.push(it)
+    } else if (it.due_day != null) {
+      datedItems.push(it)
+    } else {
+      steadyItems.push(it)
+    }
+  }
+
+  // 3. Assign steady + dated items to regular paydays (indices 0..R-1)
+  const slotAssignments: SlotAssignment[][] = Array.from({ length: R }, () => [])
+  const regularIncome = regular.map((c) => {
+    const run = opts.fundedRunsByCycleKey?.[c.cycle_key] ?? null
+    return Math.max(0, round2(opts.incomesByCycleKey?.[c.cycle_key] ?? (run ? run.actual_income : c.default_amount)))
+  })
+
+  if (R > 0) {
+    for (const it of steadyItems) {
+      const amt = round2(it.monthly_amount)
+      if (amt <= 0) continue
+      if (it.split_rule === 'cycle_1') {
+        slotAssignments[0].push({ item: it, amount: amt, isDated: false, isPhase2Goal: false, rule: 'Start of month' })
       } else if (it.split_rule === 'cycle_2') {
-        amt = cycle.cycle_index === 2 ? it.monthly_amount : 0
-        rule = 'Cycle 2 only'
-      } else if (it.split_rule === 'custom_c1') {
-        const c1 = round2(it.cycle_1_amount ?? it.monthly_amount / 2)
-        amt = cycle.cycle_index === 1 ? c1 : round2(Math.max(0, it.monthly_amount - c1))
-        rule = cycle.cycle_index === 1 ? 'Weighted C1' : 'Weighted C2'
-      } else if (it.split_rule === '50_50') {
-        amt = round2(it.monthly_amount / 2)
-        rule = '50 / 50 split'
+        const midISO = ymdLocal(y, m, 15)
+        let bestIdx = 0
+        let bestDiff = Infinity
+        regular.forEach((c, idx) => {
+          const diff = Math.abs(Date.parse(c.pay_date + 'T00:00:00Z') - Date.parse(midISO + 'T00:00:00Z'))
+          if (diff < bestDiff) { bestDiff = diff; bestIdx = idx }
+        })
+        slotAssignments[bestIdx].push({ item: it, amount: amt, isDated: false, isPhase2Goal: false, rule: 'Mid-month' })
+      } else if (it.split_rule === 'custom_c1' && it.cycle_1_amount != null && R > 1) {
+        const c1 = round2(Math.min(amt, Math.max(0, it.cycle_1_amount)))
+        if (c1 > 0) {
+          slotAssignments[0].push({ item: it, amount: c1, isDated: false, isPhase2Goal: false, rule: 'Custom start share' })
+        }
+        const rem = round2(amt - c1)
+        const rest = splitEvenly(rem, R - 1)
+        rest.forEach((share, j) => {
+          if (share > 0) {
+            slotAssignments[j + 1].push({ item: it, amount: share, isDated: false, isPhase2Goal: false, rule: `Even share (÷${R - 1})` })
+          }
+        })
       } else {
-        amt = round2(it.monthly_amount / 2)
-        rule = it.split_rule
+        const shares = splitEvenly(amt, R)
+        shares.forEach((share, idx) => {
+          if (share > 0) {
+            slotAssignments[idx].push({
+              item: it,
+              amount: share,
+              isDated: false,
+              isPhase2Goal: false,
+              rule: R === 1 ? 'Monthly' : `Even split (÷${R})`,
+            })
+          }
+        })
       }
-      amt = round2(amt)
-      if (amt > 0) {
+    }
+
+    // Dated bills -> latest regular payday with pay_date <= due_date
+    for (const it of datedItems) {
+      const amt = round2(it.monthly_amount)
+      if (amt <= 0) continue
+      const clampedDay = Math.min(dim, Math.max(1, it.due_day!))
+      const dueISO = ymdLocal(y, m, clampedDay)
+      let targetIdx = 0
+      let chosenDate = ''
+      regular.forEach((c, idx) => {
+        if (c.pay_date <= dueISO) {
+          if (c.pay_date > chosenDate) {
+            chosenDate = c.pay_date
+            targetIdx = idx
+          }
+        }
+      })
+      slotAssignments[targetIdx].push({
+        item: it,
+        amount: amt,
+        isDated: true,
+        isPhase2Goal: false,
+        rule: `Due day ${it.due_day} · funded on time`,
+      })
+    }
+
+    // 4. Capacity-aware backward pre-funding guard (k = R-1 down to 1)
+    for (let k = R - 1; k >= 1; k--) {
+      const total = round2(slotAssignments[k].reduce((s, a) => s + a.amount, 0))
+      let excess = round2(total - regularIncome[k])
+      if (excess <= 0.009) continue
+
+      // Shift steady items first, then dated items — both move earlier so bills stay 100% on-time!
+      const moveOrder = [
+        ...slotAssignments[k].filter((a) => !a.isDated),
+        ...slotAssignments[k].filter((a) => a.isDated).sort((a, b) => b.amount - a.amount),
+      ]
+      for (const entry of moveOrder) {
+        if (excess <= 0.009) break
+        const shift = round2(Math.min(excess, entry.amount))
+        if (shift <= 0) continue
+        entry.amount = round2(entry.amount - shift)
+        const existingPrev = slotAssignments[k - 1].find((x) => x.item.id === entry.item.id)
+        if (existingPrev) {
+          existingPrev.amount = round2(existingPrev.amount + shift)
+          existingPrev.rule = entry.isDated
+            ? `Due day ${entry.item.due_day} · pre-funded early`
+            : 'Includes pre-funded share'
+        } else {
+          slotAssignments[k - 1].push({
+            item: entry.item,
+            amount: shift,
+            isDated: entry.isDated,
+            isPhase2Goal: false,
+            rule: entry.isDated
+              ? `Due day ${entry.item.due_day} · pre-funded early`
+              : 'Pre-funded early',
+          })
+        }
+        excess = round2(excess - shift)
+      }
+      slotAssignments[k] = slotAssignments[k].filter((a) => a.amount > 0.009)
+    }
+
+    // 5. Phase 2 fixed wealth (TFSA / Travel) distributed proportionally to free surplus on regular paydays
+    if (phase === 'phase2' && phase2GoalItems.length > 0) {
+      const capacities = regular.map((_, k) => {
+        const used = round2(slotAssignments[k].reduce((s, a) => s + a.amount, 0))
+        return Math.max(0, round2(regularIncome[k] - used))
+      })
+      const totalCap = round2(capacities.reduce((s, c) => s + c, 0))
+      const weights = totalCap > 0
+        ? capacities.map((c) => c / totalCap)
+        : regular.map(() => 1 / R)
+
+      for (const it of phase2GoalItems) {
+        const monthlyTarget = round2(it.monthly_amount)
+        if (monthlyTarget <= 0) continue
+        let assigned = 0
+        const rawShares = weights.map((w) => Math.floor(monthlyTarget * w * 100) / 100)
+        // Keep allocation within each slot's capacity if totalCap >= monthlyTarget
+        rawShares.forEach((s, k) => { assigned = round2(assigned + s) })
+        let rem = round2(monthlyTarget - assigned)
+        // Push penny remainder to highest-capacity slot
+        let maxIdx = 0
+        for (let k = 1; k < R; k++) {
+          if (capacities[k] - rawShares[k] > capacities[maxIdx] - rawShares[maxIdx]) maxIdx = k
+        }
+        rawShares[maxIdx] = round2(rawShares[maxIdx] + rem)
+
+        rawShares.forEach((share, k) => {
+          if (share > 0) {
+            capacities[k] = Math.max(0, round2(capacities[k] - share))
+            slotAssignments[k].push({
+              item: it,
+              amount: share,
+              isDated: false,
+              isPhase2Goal: true,
+              rule: 'Phase 2 wealth target',
+            })
+          }
+        })
+      }
+    }
+  }
+
+  // 6. Step chronologically through all non-CCB cycles (regular + bonus) and apply live debt snowball / sweep
+  const workingDebts: DebtBalance[] = opts.debts.map((d) => ({ name: d.name, remaining: Math.max(0, round2(d.remaining)) }))
+  const regularIndexByKey = new Map(regular.map((c, idx) => [c.cycle_key, idx]))
+
+  for (const c of nonCcbCycles) {
+    const existingRun = opts.fundedRunsByCycleKey?.[c.cycle_key] ?? null
+    const income = Math.max(0, round2(
+      opts.incomesByCycleKey?.[c.cycle_key] ?? (existingRun ? existingRun.actual_income : c.default_amount),
+    ))
+
+    // For already-confirmed runs, preserve their exact saved transfers snapshot without double-decrementing workingDebts
+    if (existingRun && existingRun.transfers.length > 0) {
+      const transfers = existingRun.transfers
+      const coreSubtotal = round2(transfers.filter((t) => !isSweepTransfer(t)).reduce((s, t) => s + t.amount, 0))
+      const flexAmt = round2(transfers.filter((t) => t.is_flex).reduce((s, t) => s + t.amount, 0))
+      results[c.cycle_key] = {
+        cycle: c,
+        actual_income: income,
+        core_subtotal: coreSubtotal,
+        flex_amount: flexAmt,
+        shortfall: 0,
+        unallocated: 0,
+        transfers,
+        buckets: aggregateBuckets(transfers),
+        phase2_ready: false,
+        headline_note: 'Allocated and saved.',
+      }
+      continue
+    }
+
+    const regIdx = regularIndexByKey.get(c.cycle_key)
+    const assigned = regIdx != null ? slotAssignments[regIdx] : []
+    const transfers: TransferLine[] = []
+
+    for (const a of assigned) {
+      if (a.item.linked_debt_name && a.item.linked_debt_name !== '*snowball*') {
+        const d = workingDebts.find((x) => normKey(x.name) === normKey(a.item.linked_debt_name))
+        if (!d || d.remaining <= 0.009) continue
+        const pay = round2(Math.min(a.amount, d.remaining))
+        const wipes = pay >= d.remaining - 0.009
+        d.remaining = round2(Math.max(0, d.remaining - pay))
         transfers.push({
-          item_id: it.id,
-          name: it.name,
-          category: it.category,
-          bucket: it.bucket,
-          amount: amt,
-          due_day: it.due_day,
-          rule,
-          debt_name: it.linked_debt_name,
-          fund_id: it.linked_fund_id,
-          registered_slot: it.linked_registered,
+          item_id: a.item.id,
+          name: a.item.name,
+          category: a.item.category,
+          bucket: a.item.bucket,
+          amount: pay,
+          due_day: a.item.due_day,
+          rule: wipes ? 'Final payoff!' : a.rule,
+          debt_name: d.name,
+          fund_id: a.item.linked_fund_id,
+          registered_slot: a.item.linked_registered,
+          wipes_out_debt: wipes,
+        })
+      } else {
+        transfers.push({
+          item_id: a.item.id,
+          name: a.item.name,
+          category: a.item.category,
+          bucket: a.item.bucket,
+          amount: a.amount,
+          due_day: a.item.due_day,
+          rule: a.rule,
+          debt_name: null,
+          fund_id: a.item.linked_fund_id,
+          registered_slot: a.item.linked_registered,
         })
       }
     }
 
     const coreSubtotal = round2(transfers.reduce((s, t) => s + t.amount, 0))
-    const remainder = round2(income - coreSubtotal)
-    const flexAmount = Math.max(0, remainder)
-    const shortfall = remainder < 0 ? Math.abs(remainder) : 0
-
-    if (flexItems.length > 0 && flexAmount > 0) {
-      const f = flexItems[0]
-      transfers.push({
-        item_id: f.id,
-        name: f.name,
-        category: f.category,
-        bucket: f.bucket,
-        amount: flexAmount,
-        due_day: null,
-        rule: 'Auto remainder valve',
-        debt_name: null,
-        fund_id: f.linked_fund_id,
-        registered_slot: null,
-        is_flex: true,
-      })
-    }
-
-    const headlineNote = shortfall > 0
-      ? `Short by $${shortfall.toFixed(2)} — cover gap from Emergency HISA or trim flexible buckets.`
-      : flexAmount > 0
-        ? `All covered · $${flexAmount.toFixed(2)} flows automatically to Emergency HISA.`
-        : 'All core bills & buckets exactly covered.'
-
-    return {
-      cycle,
-      actual_income: income,
-      core_subtotal: coreSubtotal,
-      flex_amount: flexAmount,
-      shortfall,
-      unallocated: flexItems.length > 0 ? 0 : flexAmount,
-      transfers,
-      buckets: aggregateBuckets(transfers),
-      phase2_ready: false,
-      headline_note: headlineNote,
-    }
-  }
-
-  if (cycle.role === 'goals') {
-    const reservedDebtNames = new Set<string>()
-    for (const it of items) {
-      if (it.split_rule === 'flex_remainder') {
-        flexItems.push(it)
-        continue
-      }
-      if (it.split_rule === 'debt_snowball' || it.linked_debt_name === '*snowball*') {
-        snowballItem = it
-        continue
-      }
-
-      // Fixed debt payment or fixed Phase 2 TFSA/Travel contribution
-      let target = 0
-      if (it.linked_debt_name) {
-        reservedDebtNames.add(normKey(it.linked_debt_name))
-        target = cycle.is_bonus_paycheque ? 0 : round2(it.monthly_amount / 2)
-        const d = findDebt(it.linked_debt_name)
-        if (!d || d.remaining <= 0) {
-          target = 0
-        } else if (target > d.remaining) {
-          target = d.remaining
-        }
-        if (target > 0 && d) {
-          const wipes = target >= d.remaining - 0.009
-          d.remaining = round2(Math.max(0, d.remaining - target))
-          transfers.push({
-            item_id: it.id,
-            name: it.name,
-            category: it.category,
-            bucket: it.bucket,
-            amount: target,
-            due_day: it.due_day,
-            rule: wipes ? 'Final payoff!' : 'Fixed debt payment',
-            debt_name: d.name,
-            fund_id: it.linked_fund_id,
-            registered_slot: it.linked_registered,
-            wipes_out_debt: wipes,
-          })
-        }
-      } else {
-        // Phase 2 non-debt lines (TFSA / Travel) — bonus 3rd paycheque sends 100% to flex
-        target = cycle.is_bonus_paycheque ? 0 : round2(it.monthly_amount / 2)
-        if (target > 0) {
-          transfers.push({
-            item_id: it.id,
-            name: it.name,
-            category: it.category,
-            bucket: it.bucket,
-            amount: target,
-            due_day: it.due_day,
-            rule: '50 / 50 Phase 2',
-            debt_name: null,
-            fund_id: it.linked_fund_id,
-            registered_slot: it.linked_registered,
-          })
-        }
-      }
-    }
-
-    const allocatedBeforePool = round2(transfers.reduce((s, t) => s + t.amount, 0))
-    let poolLeft = round2(income - allocatedBeforePool)
+    let poolLeft = round2(income - coreSubtotal)
     const shortfall = poolLeft < 0 ? Math.abs(poolLeft) : 0
     if (poolLeft < 0) poolLeft = 0
 
-    if (snowballItem && poolLeft > 0) {
-      // Smallest balance first waterfall (excluding reserved fixed-payment debt like RBC Loan)
-      const candidates = liveDebts
-        .filter((d) => d.remaining > 0 && !reservedDebtNames.has(normKey(d.name)))
-        .sort((a, b) => a.remaining - b.remaining)
-
-      for (const d of candidates) {
-        if (poolLeft <= 0) break
-        const pay = round2(Math.min(poolLeft, d.remaining))
-        const wipes = pay >= d.remaining - 0.009
-        d.remaining = round2(Math.max(0, d.remaining - pay))
-        poolLeft = round2(poolLeft - pay)
-        transfers.push({
-          item_id: snowballItem.id,
-          name: d.name,
-          category: snowballItem.category,
-          bucket: snowballItem.bucket,
-          amount: pay,
-          due_day: null,
-          rule: wipes ? 'Snowball payoff!' : 'Snowball target',
-          debt_name: d.name,
-          fund_id: null,
-          registered_slot: null,
-          wipes_out_debt: wipes,
-        })
-      }
-
-      // If every snowball debt is $0, also check any remaining reserved debt (e.g. bonus pay finishes RBC Loan)
-      if (poolLeft > 0) {
-        const leftoverReserved = liveDebts
-          .filter((d) => d.remaining > 0)
-          .sort((a, b) => a.remaining - b.remaining)
-        for (const d of leftoverReserved) {
-          if (poolLeft <= 0) break
-          const pay = round2(Math.min(poolLeft, d.remaining))
-          const wipes = pay >= d.remaining - 0.009
-          d.remaining = round2(Math.max(0, d.remaining - pay))
-          poolLeft = round2(poolLeft - pay)
-          transfers.push({
-            item_id: snowballItem.id,
-            name: d.name,
-            category: snowballItem.category,
-            bucket: d.name.toLowerCase().includes('rbc') ? 'RBC Loan' : snowballItem.bucket,
-            amount: pay,
-            due_day: null,
-            rule: wipes ? 'Final debt wiped out!' : 'Debt rollover',
-            debt_name: d.name,
-            fund_id: null,
-            registered_slot: null,
-            wipes_out_debt: wipes,
-          })
-        }
-      }
-
-      const anyDebtLeft = liveDebts.some((d) => d.remaining > 0.009)
-      if (!anyDebtLeft) phase2Ready = true
-
-      if (poolLeft > 0) {
-        // Overflow after all debts hit $0 routes straight to Emergency HISA (Phase 2 trigger)
-        const emergencyFund = planItems.find((p) => p.linked_fund_id && /emergency/i.test(p.name))?.linked_fund_id ?? null
-        transfers.push({
-          item_id: null,
-          name: 'Debt-Free Overflow → Emergency HISA',
-          category: 'Emergency fund',
-          bucket: 'Emergency HISA',
-          amount: poolLeft,
-          due_day: null,
-          rule: 'Debt-free surplus',
-          debt_name: null,
-          fund_id: emergencyFund,
-          registered_slot: null,
-          is_flex: true,
-          is_overflow: true,
-        })
-        poolLeft = 0
-      }
-    } else if (flexItems.length > 0 && poolLeft > 0) {
-      const f = flexItems[0]
+    let phase2Ready = false
+    if (phase === 'phase1' && snowballItem && poolLeft > 0) {
+      const sw = runSnowballWaterfall({
+        pool: poolLeft,
+        snowballItem,
+        liveDebts: workingDebts,
+        reservedDebtNames,
+        planItems,
+      })
+      transfers.push(...sw.transfers)
+      poolLeft = sw.poolLeft
+      phase2Ready = sw.phase2Ready
+    } else if (flexSweepItem && poolLeft > 0) {
       transfers.push({
-        item_id: f.id,
-        name: f.name,
-        category: f.category,
-        bucket: f.bucket,
+        item_id: flexSweepItem.id,
+        name: flexSweepItem.name,
+        category: flexSweepItem.category,
+        bucket: flexSweepItem.bucket,
         amount: poolLeft,
         due_day: null,
-        rule: cycle.is_bonus_paycheque ? 'Bonus 3rd paycheque surge' : 'Auto remainder valve',
+        rule: c.is_bonus_paycheque ? 'Bonus 3rd paycheque surge' : 'Goal sweep',
         debt_name: null,
-        fund_id: f.linked_fund_id,
-        registered_slot: f.linked_registered,
+        fund_id: flexSweepItem.linked_fund_id,
+        registered_slot: flexSweepItem.linked_registered,
         is_flex: true,
+        is_sweep: true,
       })
       poolLeft = 0
+    } else if (phase === 'phase1' && workingDebts.every((d) => d.remaining <= 0.009)) {
+      phase2Ready = true
     }
 
     const wipedNames = transfers.filter((t) => t.wipes_out_debt).map((t) => t.name.replace(/^JH Margin - /i, ''))
     const headlineNote = shortfall > 0
-      ? `Paycheque is $${shortfall.toFixed(2)} below scheduled goal transfers.`
+      ? `Short by $${shortfall.toFixed(2)} — enter leftover balances or trim a flexible bucket.`
       : phase2Ready
-        ? `🎉 Debt-Free milestone reached! Remaining surplus routes to Emergency HISA.`
+        ? 'Debt-free milestone reached! Remaining surplus routes to Emergency HISA.'
         : wipedNames.length > 0
-          ? `Wipes out ${wipedNames.join(' + ')} in this paycheque!`
-          : cycle.is_bonus_paycheque
-            ? `✨ Bonus 3rd paycheque month — 100% accelerates your goal!`
-            : `Full stream deployed toward ${phase === 'phase1' ? 'debt payoff' : 'TFSAs, Travel & Emergency HISA'}.`
+          ? `Wipes out ${wipedNames.join(' + ')} on this payday!`
+          : c.is_bonus_paycheque
+            ? 'Bonus 3rd paycheque — 100% accelerates your goal!'
+            : 'Bills funded on time · remainder sweeps straight to your goal.'
 
-    return {
-      cycle,
+    results[c.cycle_key] = {
+      cycle: c,
       actual_income: income,
-      core_subtotal: allocatedBeforePool,
+      core_subtotal: coreSubtotal,
       flex_amount: round2(transfers.filter((t) => t.is_flex).reduce((s, t) => s + t.amount, 0)),
       shortfall,
       unallocated: poolLeft,
@@ -692,38 +972,245 @@ export function computeCycleProposal(opts: {
     }
   }
 
-  // CCB monthly stream (Option B: 100% -> Noah RESP)
-  if (items.length > 0 && income > 0) {
-    const it = items[0]
-    transfers.push({
-      item_id: it.id,
-      name: it.name,
-      category: it.category,
-      bucket: it.bucket,
-      amount: income,
-      due_day: it.due_day,
-      rule: 'Option B · Full CCB → RESP',
-      debt_name: null,
-      fund_id: it.linked_fund_id,
-      registered_slot: it.linked_registered,
-    })
+  return results
+}
+
+/**
+ * Convenience wrapper for single-cycle callers. When `monthCycles` is supplied,
+ * computes the full chronological month first and returns the target cycle.
+ */
+export function computeCycleProposal(opts: {
+  cycle: PaydayCycle
+  actualIncome: number
+  planItems: AllocationPlanItem[]
+  phase: AllocationPhase
+  debts: DebtBalance[]
+  monthCycles?: PaydayCycle[]
+  incomesByCycleKey?: Record<string, number>
+  fundedRunsByCycleKey?: Record<string, PaydayRunRecord | null>
+}): CycleProposal {
+  const cycles = opts.monthCycles ?? [opts.cycle]
+  const incomesByCycleKey: Record<string, number> = {
+    ...(opts.incomesByCycleKey ?? {}),
+    [opts.cycle.cycle_key]: opts.actualIncome,
   }
+  const map = computeMonthProposals({
+    month: opts.cycle.month,
+    cycles,
+    incomesByCycleKey,
+    fundedRunsByCycleKey: opts.fundedRunsByCycleKey,
+    planItems: opts.planItems,
+    phase: opts.phase,
+    debts: opts.debts,
+  })
+  return map[opts.cycle.cycle_key]
+}
+
+/**
+ * Apply optional per-account leftover balances (`Top up less` vs `Roll over`)
+ * and manual amount overrides (`Top up more` / custom) to a single payday proposal,
+ * live-rebalancing the Goal Sweep bucket (`JH Margin` / `Emergency HISA`) so every
+ * dollar of the deposit stays accounted for.
+ */
+export function applyBucketAdjustments(opts: {
+  proposal: CycleProposal
+  leftovers?: Record<string, BucketLeftoverInput>
+  manualOverrides?: Record<string, number>
+  planItems: AllocationPlanItem[]
+  phase: AllocationPhase
+  debts: DebtBalance[]
+}): CycleProposal {
+  const { proposal, planItems, phase } = opts
+  const leftovers = opts.leftovers ?? {}
+  const manualOverrides = opts.manualOverrides ?? {}
+
+  const nonSweepTransfers = proposal.transfers.filter((t) => !isSweepTransfer(t))
+  const baseSweepTotal = round2(proposal.transfers.filter((t) => isSweepTransfer(t)).reduce((s, t) => s + t.amount, 0))
+
+  // Group non-sweep transfers by bucket to apply leftover / override cleanly per real account
+  const bucketGroups = new Map<string, TransferLine[]>()
+  for (const t of nonSweepTransfers) {
+    const k = t.bucket.trim()
+    if (!bucketGroups.has(k)) bucketGroups.set(k, [])
+    bucketGroups.get(k)!.push(t)
+  }
+
+  const adjustedNonSweep: TransferLine[] = []
+  const metaByBucket = new Map<string, {
+    planned_amount: number
+    leftover_amount: number
+    leftover_mode?: LeftoverMode
+    saved_to_goal: number
+    available_in_account: number
+  }>()
+
+  for (const [bucket, items] of bucketGroups.entries()) {
+    const planned = round2(items.reduce((s, t) => s + t.amount, 0))
+    const lo = leftovers[bucket]
+    const leftoverAmt = round2(Math.max(0, lo?.amount || 0))
+    const leftoverMode: LeftoverMode = lo?.mode ?? DEFAULT_LEFTOVER_MODE[bucket] ?? 'roll_over'
+    const hasManual = manualOverrides[bucket] !== undefined && Number.isFinite(manualOverrides[bucket])
+
+    let target = planned
+    let savedToGoal = 0
+
+    if (hasManual) {
+      target = round2(Math.max(0, manualOverrides[bucket]))
+      if (target < planned) savedToGoal = round2(planned - target)
+    } else if (leftoverAmt > 0 && leftoverMode === 'top_up') {
+      savedToGoal = round2(Math.min(planned, leftoverAmt))
+      target = round2(Math.max(0, planned - savedToGoal))
+    }
+
+    const availableInAccount = round2(target + leftoverAmt)
+    metaByBucket.set(bucket, {
+      planned_amount: planned,
+      leftover_amount: leftoverAmt,
+      leftover_mode: leftoverAmt > 0 ? leftoverMode : lo?.mode,
+      saved_to_goal: savedToGoal,
+      available_in_account: availableInAccount,
+    })
+
+    if (target === planned) {
+      adjustedNonSweep.push(...items)
+    } else if (target > 0) {
+      const ratio = planned > 0 ? target / planned : 1
+      let assigned = 0
+      items.forEach((it, idx) => {
+        const isLast = idx === items.length - 1
+        const amt = isLast ? round2(Math.max(0, target - assigned)) : round2(it.amount * ratio)
+        assigned = round2(assigned + amt)
+        if (amt > 0) adjustedNonSweep.push({ ...it, amount: amt })
+      })
+    }
+  }
+
+  // Recompute pool for goal sweep (preserve CCB with no sweep)
+  if (proposal.cycle.role === 'ccb') {
+    const buckets = aggregateBuckets(adjustedNonSweep).map((b) => ({
+      ...b,
+      planned_amount: metaByBucket.get(b.bucket)?.planned_amount ?? b.amount,
+    }))
+    return { ...proposal, transfers: adjustedNonSweep, buckets }
+  }
+
+  const adjustedNonSweepTotal = round2(adjustedNonSweep.reduce((s, t) => s + t.amount, 0))
+  let newPool = round2(proposal.actual_income - adjustedNonSweepTotal)
+  const shortfall = newPool < 0 ? Math.abs(newPool) : 0
+  if (newPool < 0) newPool = 0
+
+  const householdItems = planItems.filter((i) => i.active && i.stream_key !== 'ccb' && (i.phase === 'all' || i.phase === phase))
+  const snowballItem = householdItems.find((i) => i.split_rule === 'debt_snowball' || i.linked_debt_name === '*snowball*') ?? null
+  const flexSweepItem = householdItems.find((i) => i.split_rule === 'flex_remainder') ?? null
+  const reservedDebtNames = new Set(
+    householdItems.filter((i) => i.linked_debt_name && i.linked_debt_name !== '*snowball*').map((i) => normKey(i.linked_debt_name)),
+  )
+
+  const liveDebts = opts.debts.map((d) => ({ name: d.name, remaining: Math.max(0, round2(d.remaining)) }))
+  // Subtract this cycle's fixed debt payments first so snowball uses exact post-fixed balances
+  for (const t of adjustedNonSweep) {
+    if (!t.debt_name) continue
+    const d = liveDebts.find((x) => normKey(x.name) === normKey(t.debt_name))
+    if (d) d.remaining = round2(Math.max(0, d.remaining - t.amount))
+  }
+
+  const sweepTransfers: TransferLine[] = []
+  let phase2Ready = false
+  let unallocated = newPool
+
+  if (phase === 'phase1' && snowballItem && newPool > 0) {
+    const sw = runSnowballWaterfall({
+      pool: newPool,
+      snowballItem,
+      liveDebts,
+      reservedDebtNames,
+      planItems,
+    })
+    sweepTransfers.push(...sw.transfers)
+    unallocated = sw.poolLeft
+    phase2Ready = sw.phase2Ready
+  } else if (flexSweepItem && newPool > 0) {
+    sweepTransfers.push({
+      item_id: flexSweepItem.id,
+      name: flexSweepItem.name,
+      category: flexSweepItem.category,
+      bucket: flexSweepItem.bucket,
+      amount: newPool,
+      due_day: null,
+      rule: proposal.cycle.is_bonus_paycheque ? 'Bonus 3rd paycheque surge' : 'Goal sweep',
+      debt_name: null,
+      fund_id: flexSweepItem.linked_fund_id,
+      registered_slot: flexSweepItem.linked_registered,
+      is_flex: true,
+      is_sweep: true,
+    })
+    unallocated = 0
+  }
+
+  const newSweepTotal = round2(sweepTransfers.reduce((s, t) => s + t.amount, 0))
+  const sweepDelta = round2(newSweepTotal - baseSweepTotal)
+  const finalTransfers = [...adjustedNonSweep, ...sweepTransfers]
+  const rawBuckets = aggregateBuckets(finalTransfers)
+
+  // Keep a bucket row visible at $0 if user explicitly zeroed it via Top up less / override
+  const seen = new Set(rawBuckets.map((b) => b.bucket))
+  for (const [bucket, items] of bucketGroups.entries()) {
+    if (!seen.has(bucket)) {
+      const m = metaByBucket.get(bucket)
+      rawBuckets.push({
+        bucket,
+        amount: 0,
+        items,
+        debt_name: items[0]?.debt_name ?? null,
+        fund_id: items[0]?.fund_id ?? null,
+        registered_slot: items[0]?.registered_slot ?? null,
+        is_flex: false,
+        is_keep_in_hub: bucket === 'Paycheque Hub',
+        min_due_day: null,
+        planned_amount: m?.planned_amount ?? 0,
+        leftover_amount: m?.leftover_amount ?? 0,
+        leftover_mode: m?.leftover_mode,
+        saved_to_goal: m?.saved_to_goal ?? 0,
+        available_in_account: m?.available_in_account ?? 0,
+      })
+    }
+  }
+
+  const buckets = rawBuckets
+    .map((b) => {
+      const m = metaByBucket.get(b.bucket)
+      return {
+        ...b,
+        planned_amount: m?.planned_amount ?? b.amount,
+        leftover_amount: m?.leftover_amount ?? 0,
+        leftover_mode: m?.leftover_mode,
+        saved_to_goal: m?.saved_to_goal ?? 0,
+        available_in_account: m?.available_in_account ?? b.amount,
+        sweep_delta: b.is_sweep ? sweepDelta : 0,
+      }
+    })
+    .sort((a, b) => {
+      const ra = bucketSortRank(a)
+      const rb = bucketSortRank(b)
+      if (ra !== rb) return ra - rb
+      return b.amount - a.amount
+    })
+
   return {
-    cycle,
-    actual_income: income,
-    core_subtotal: income,
-    flex_amount: 0,
-    shortfall: 0,
-    unallocated: 0,
-    transfers,
-    buckets: aggregateBuckets(transfers),
-    phase2_ready: false,
-    headline_note: 'Full CCB deposit routed to Noah’s RESP.',
+    ...proposal,
+    core_subtotal: adjustedNonSweepTotal,
+    flex_amount: round2(finalTransfers.filter((t) => t.is_flex).reduce((s, t) => s + t.amount, 0)),
+    shortfall,
+    unallocated,
+    transfers: finalTransfers,
+    buckets,
+    phase2_ready: phase2Ready,
   }
 }
 
 /**
- * Simulate month-by-month debt payoff from startMonth using real biweekly paydays.
+ * Simulate month-by-month debt payoff from startMonth using the unified
+ * household chronological cashflow engine across ALL active pay streams.
  */
 export function projectDebtPayoff(opts: {
   startMonth: string
@@ -747,10 +1234,26 @@ export function projectDebtPayoff(opts: {
     .filter((d) => d.starting_remaining > 0.009)
 
   const totalRemaining = round2(working.reduce((s, d) => s + d.remaining, 0))
-  const fundedKeys = new Set((opts.fundedRuns ?? []).filter((r) => r.status === 'funded').map((r) => `${r.month}:${r.cycle_key}`))
-  const monthlyUnlocked = round2((Number(goalStream?.default_amount) || 1957.02) * 2)
+  const fundedRunsByMonth = new Map<string, Record<string, PaydayRunRecord>>()
+  for (const r of opts.fundedRuns ?? []) {
+    if (r.status !== 'funded') continue
+    if (!fundedRunsByMonth.has(r.month)) fundedRunsByMonth.set(r.month, {})
+    fundedRunsByMonth.get(r.month)![r.cycle_key] = r
+  }
 
-  // Bonus 3-paycheque months in the start year
+  // Monthly cashflow unlocked once all debt is $0 (avg monthly income minus non-debt core + buffer)
+  const monthlyIncomeEst = round2(
+    opts.streams
+      .filter((s) => s.active && s.role !== 'ccb')
+      .reduce((s, st) => s + (st.cadence === 'semi_monthly' ? Number(st.default_amount) * 2 : Number(st.default_amount) * 2), 0),
+  )
+  const monthlyLivingAndBuffer = round2(
+    opts.planItems
+      .filter((p) => p.active && p.stream_key !== 'ccb' && p.phase === 'all')
+      .reduce((s, p) => s + Number(p.monthly_amount), 0),
+  )
+  const monthlyUnlocked = round2(Math.max(0, monthlyIncomeEst - monthlyLivingAndBuffer))
+
   const startYear = opts.startMonth.slice(0, 4)
   const bonusMonthsInYear: string[] = []
   for (let m = 1; m <= 12; m++) {
@@ -759,7 +1262,7 @@ export function projectDebtPayoff(opts: {
     if (cycs.some((c) => c.role === 'goals' && c.is_bonus_paycheque)) bonusMonthsInYear.push(ym)
   }
 
-  if (!goalStream || totalRemaining <= 0) {
+  if (opts.streams.filter((s) => s.active && s.role !== 'ccb').length === 0 || totalRemaining <= 0) {
     return {
       total_remaining: totalRemaining,
       debt_free_month: totalRemaining <= 0 ? opts.startMonth : null,
@@ -778,16 +1281,21 @@ export function projectDebtPayoff(opts: {
 
   for (let i = 0; i < maxMonths; i++) {
     const ym = addMonthsYM(opts.startMonth, i)
-    const cycles = generateMonthCycles(ym, [goalStream])
+    const cycles = generateMonthCycles(ym, opts.streams)
+    const fundedMap = fundedRunsByMonth.get(ym) ?? {}
+    const proposals = computeMonthProposals({
+      month: ym,
+      cycles,
+      fundedRunsByCycleKey: fundedMap,
+      planItems: opts.planItems,
+      phase: 'phase1',
+      debts: working.map((d) => ({ name: d.name, remaining: d.remaining })),
+    })
+
     for (const c of cycles) {
-      if (fundedKeys.has(`${ym}:${c.cycle_key}`)) continue
-      const prop = computeCycleProposal({
-        cycle: c,
-        actualIncome: c.default_amount,
-        planItems: opts.planItems,
-        phase: 'phase1',
-        debts: working.map((d) => ({ name: d.name, remaining: d.remaining })),
-      })
+      if (c.role === 'ccb' || fundedMap[c.cycle_key]) continue
+      const prop = proposals[c.cycle_key]
+      if (!prop) continue
       for (const t of prop.transfers) {
         if (!t.debt_name) continue
         const target = working.find((d) => normKey(d.name) === normKey(t.debt_name))
@@ -807,14 +1315,13 @@ export function projectDebtPayoff(opts: {
     if (debtFreeMonth) break
   }
 
-  // Estimate cash flow unlocked for remainder of the calendar year after debtFreeMonth
   let h2Unlocked = 0
   if (debtFreeMonth) {
     const freeYear = Number(debtFreeMonth.slice(0, 4))
     const freeMon = Number(debtFreeMonth.slice(5, 7))
     const monthsLeft = Math.max(0, 12 - freeMon)
     h2Unlocked = round2(monthsLeft * monthlyUnlocked)
-    if (freeYear === Number(startYear)) {
+    if (freeYear === Number(startYear) && goalStream) {
       for (const bm of bonusMonthsInYear) {
         if (bm > debtFreeMonth) h2Unlocked = round2(h2Unlocked + Number(goalStream.default_amount))
       }
@@ -857,7 +1364,6 @@ export function computeRespLifetime(opts: {
   const unmatchedUsed = round2(Math.max(0, contrib - matchedRoomToDate))
   const unmatchedRemaining = round2(Math.max(0, maxUnmatchedCushion - unmatchedUsed))
 
-  // Project forward: which calendar year hits the $14,000 unmatched ceiling?
   let dialBackYear: number | null = null
   if (annualExcess > 0) {
     let u = unmatchedUsed

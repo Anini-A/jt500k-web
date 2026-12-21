@@ -7,7 +7,7 @@ import {
   ALLOCATION_START_MONTH,
   HISTORY_CUTOVER_DATE,
   addMonthsYM,
-  computeCycleProposal,
+  computeMonthProposals,
   generateMonthCycles,
   pickUpNextCycle,
   projectDebtPayoff,
@@ -161,46 +161,45 @@ export async function GET(req: NextRequest) {
       .map((d) => ({ name: d.name, remaining: d.remaining }))
       .filter((d) => d.remaining > 0.009)
 
-    // For multi-payday sequencing inside the target month, simulate unfunded goal cycles sequentially
+    // Unified chronological proposals across ALL regular paydays + bonus paycheques in the month
     const monthCycles = generateMonthCycles(month, streams)
-    const runningDebts = debtBalances.map((d) => ({ ...d }))
-    const cycleViews = monthCycles.map((cycle) => {
-      const key = `${month}:${cycle.cycle_key}`
-      const existingRun = runsByKey.get(key) ?? null
-      const proposal = computeCycleProposal({
-        cycle,
-        actualIncome: existingRun ? existingRun.actual_income : cycle.default_amount,
-        planItems,
-        phase,
-        debts: cycle.role === 'goals' ? runningDebts : debtBalances,
-      })
-      // Advance simulated balances only for unfunded goal cycles within the same month so H2 reflects H1's planned payoff!
-      if (!existingRun && cycle.role === 'goals') {
-        for (const t of proposal.transfers) {
-          if (!t.debt_name) continue
-          const target = runningDebts.find((d) => d.name.trim().toLowerCase() === t.debt_name!.trim().toLowerCase())
-          if (target) target.remaining = round2(Math.max(0, target.remaining - t.amount))
-        }
-      }
-      return { cycle, run: existingRun, proposal }
+    const fundedRunsByCycleKey: Record<string, PaydayRunRecord | null> = {}
+    for (const c of monthCycles) {
+      fundedRunsByCycleKey[c.cycle_key] = runsByKey.get(`${month}:${c.cycle_key}`) ?? null
+    }
+    const proposalMap = computeMonthProposals({
+      month,
+      cycles: monthCycles,
+      fundedRunsByCycleKey,
+      planItems,
+      phase,
+      debts: debtBalances,
     })
+    const cycleViews = monthCycles.map((cycle) => ({
+      cycle,
+      run: fundedRunsByCycleKey[cycle.cycle_key] ?? null,
+      proposal: proposalMap[cycle.cycle_key],
+    }))
 
     // Up Next cycle across current + next month
     const nextMonth = addMonthsYM(month, 1)
-    const candidateCycles = [
-      ...monthCycles,
-      ...generateMonthCycles(nextMonth, streams),
-    ]
+    const nextMonthCycles = generateMonthCycles(nextMonth, streams)
+    const candidateCycles = [...monthCycles, ...nextMonthCycles]
     const upNextCycle = pickUpNextCycle(todayISO, candidateCycles, fundedKeys)
     const upNextProposal = upNextCycle
       ? (cycleViews.find((cv) => cv.cycle.month === upNextCycle.month && cv.cycle.cycle_key === upNextCycle.cycle_key)?.proposal
-        ?? computeCycleProposal({
-          cycle: upNextCycle,
-          actualIncome: upNextCycle.default_amount,
-          planItems,
-          phase,
-          debts: debtBalances,
-        }))
+        ?? (() => {
+          const nmFunded: Record<string, PaydayRunRecord | null> = {}
+          for (const c of nextMonthCycles) nmFunded[c.cycle_key] = runsByKey.get(`${nextMonth}:${c.cycle_key}`) ?? null
+          return computeMonthProposals({
+            month: nextMonth,
+            cycles: nextMonthCycles,
+            fundedRunsByCycleKey: nmFunded,
+            planItems,
+            phase,
+            debts: debtBalances,
+          })[upNextCycle.cycle_key]
+        })())
       : null
 
     // 12-month completion matrix for selected year

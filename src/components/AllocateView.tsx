@@ -9,17 +9,24 @@ import { buildAllocationMoment, emitMoment } from '@/lib/moments'
 import { useConfirm, useToast } from './Feedback'
 import { useLockScroll } from '@/lib/lockScroll'
 import {
+  ALL_PLAN_BUCKETS,
+  DEFAULT_LEFTOVER_MODE,
+  SPENDING_HUBS,
   addMonthsYM,
-  computeCycleProposal,
+  applyBucketAdjustments,
+  computeMonthProposals,
   monthLongLabel,
+  normKey,
   round2,
   type AllocationPhase,
   type AllocationPlanItem,
+  type AllocationStream,
+  type BucketLeftoverInput,
   type CycleProposal,
   type DebtBalance,
+  type LeftoverMode,
   type PaydayCycle,
   type PaydayRunRecord,
-  type TransferLine,
 } from '@/lib/allocations'
 
 const money = (n: number) =>
@@ -30,12 +37,15 @@ const money = (n: number) =>
     maximumFractionDigits: 2,
   })
 
-type StreamTab = 'jean_living' | 'henriette_goals' | 'ccb'
+const LEFTOVER_RULES_KEY = 'jt500k_leftover_rules_v1'
+const HUB_SET = new Set<string>(SPENDING_HUBS)
+type PlanTab = 'accounts' | 'goals'
 
 interface AllocResponse {
   today: string
   month: string
   phase: AllocationPhase
+  streams: AllocationStream[]
   planItems: AllocationPlanItem[]
   funds: { id: string; name: string; target_amount: number; balance: number }[]
   debts: DebtBalance[]
@@ -55,14 +65,38 @@ export default function AllocateView() {
   const [checkedBuckets, setCheckedBuckets] = useState<Set<string>>(new Set())
   const [expandedBucket, setExpandedBucket] = useState<string | null>(null)
   const [bucketOverrides, setBucketOverrides] = useState<Record<string, string>>({})
+  const [leftoverInputs, setLeftoverInputs] = useState<Record<string, string>>({})
+  const [leftoverModes, setLeftoverModes] = useState<Record<string, LeftoverMode>>(DEFAULT_LEFTOVER_MODE)
   const [editingFunded, setEditingFunded] = useState(false)
   const [planSheetOpen, setPlanSheetOpen] = useState(false)
-  const [planTab, setPlanTab] = useState<StreamTab>('jean_living')
+  const [planTab, setPlanTab] = useState<PlanTab>('accounts')
   const [editingItem, setEditingItem] = useState<Partial<AllocationPlanItem> | 'new' | null>(null)
   const [busy, setBusy] = useState(false)
   const { confirm, confirmNode } = useConfirm()
   const { toast, toastNode } = useToast()
   useLockScroll(planSheetOpen)
+
+  // Remember preferred Top up less vs Roll over default per real account
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(LEFTOVER_RULES_KEY)
+      if (saved) {
+        const parsed = JSON.parse(saved)
+        if (parsed && typeof parsed === 'object') {
+          setLeftoverModes({ ...DEFAULT_LEFTOVER_MODE, ...parsed })
+        }
+      }
+    } catch { /* ignore storage errors */ }
+  }, [])
+
+  const setAccountLeftoverMode = (bucket: string, mode: LeftoverMode) => {
+    hapticSelect()
+    setLeftoverModes((prev) => {
+      const next = { ...prev, [bucket]: mode }
+      try { localStorage.setItem(LEFTOVER_RULES_KEY, JSON.stringify(next)) } catch { /* ignore */ }
+      return next
+    })
+  }
 
   const load = useCallback(async (target = month) => {
     const d = await getJSON(`/api/allocations?month=${target}`).catch(() => null)
@@ -95,6 +129,7 @@ export default function AllocateView() {
     if (!activeCycleView) return
     setDepositInput(String(activeCycleView.run ? activeCycleView.run.actual_income : activeCycleView.cycle.default_amount))
     setBucketOverrides({})
+    setLeftoverInputs({})
     setExpandedBucket(null)
     setEditingFunded(false)
     if (activeCycleView.run) {
@@ -104,36 +139,106 @@ export default function AllocateView() {
     }
   }, [activeCycleView?.cycle.month, activeCycleView?.cycle.cycle_key, activeCycleView?.run?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const proposal = useMemo<CycleProposal | null>(() => {
-    if (!data || !activeCycleView) return null
+  // Starting debts right BEFORE the active cycle runs (for accurate live snowball rebalancing)
+  const { baseProposal, debtsBeforeActive } = useMemo<{ baseProposal: CycleProposal | null; debtsBeforeActive: DebtBalance[] }>(() => {
+    if (!data || !activeCycleView) return { baseProposal: null, debtsBeforeActive: [] }
+    const activeKey = activeCycleView.cycle.cycle_key
+    const isReEditing = !!activeCycleView.run && editingFunded
     const income = Math.max(0, round2(parseFloat(depositInput) || 0))
-    const debtsForCycle: DebtBalance[] = activeCycleView.cycle.role === 'goals' && !activeCycleView.run
-      ? (() => {
-          const working = data.debts.map((d) => ({ ...d }))
-          for (const cv of data.cycles) {
-            if (cv.cycle.cycle_key === activeCycleView.cycle.cycle_key) break
-            if (!cv.run && cv.cycle.role === 'goals') {
-              for (const t of cv.proposal.transfers) {
-                if (!t.debt_name) continue
-                const d = working.find((x) => x.name.trim().toLowerCase() === t.debt_name!.trim().toLowerCase())
-                if (d) d.remaining = round2(Math.max(0, d.remaining - t.amount))
-              }
-            }
-          }
-          return working
-        })()
-      : data.debts
 
-    return computeCycleProposal({
-      cycle: activeCycleView.cycle,
-      actualIncome: income,
+    // If re-editing an already-confirmed cycle, restore its own saved debt payments back onto the starting balances
+    const startDebts: DebtBalance[] = data.debts.map((d) => ({ ...d }))
+    if (isReEditing && activeCycleView.run) {
+      for (const t of activeCycleView.run.transfers) {
+        if (!t.debt_name) continue
+        const found = startDebts.find((d) => normKey(d.name) === normKey(t.debt_name))
+        if (found) found.remaining = round2(found.remaining + (Number(t.amount) || 0))
+        else startDebts.push({ name: t.debt_name, remaining: round2(Number(t.amount) || 0) })
+      }
+    }
+
+    const fundedRunsByCycleKey: Record<string, PaydayRunRecord | null> = {}
+    const incomesByCycleKey: Record<string, number> = {}
+    for (const cv of data.cycles) {
+      const k = cv.cycle.cycle_key
+      fundedRunsByCycleKey[k] = k === activeKey && isReEditing ? null : cv.run
+      if (k === activeKey) incomesByCycleKey[k] = income
+      else incomesByCycleKey[k] = cv.run ? cv.run.actual_income : cv.cycle.default_amount
+    }
+
+    const map = computeMonthProposals({
+      month: data.month,
+      cycles: data.cycles.map((c) => c.cycle),
+      incomesByCycleKey,
+      fundedRunsByCycleKey,
       planItems: data.planItems,
       phase: data.phase,
-      debts: debtsForCycle,
+      debts: startDebts,
     })
-  }, [data, activeCycleView, depositInput])
+
+    // Advance working debts past earlier unfunded cycles so applyBucketAdjustments sees exact balances at activeKey
+    const preDebts = startDebts.map((d) => ({ ...d }))
+    for (const cv of data.cycles) {
+      if (cv.cycle.cycle_key === activeKey) break
+      if (cv.cycle.role === 'ccb') continue
+      if (fundedRunsByCycleKey[cv.cycle.cycle_key]) continue
+      const earlier = map[cv.cycle.cycle_key]
+      if (!earlier) continue
+      for (const t of earlier.transfers) {
+        if (!t.debt_name) continue
+        const d = preDebts.find((x) => normKey(x.name) === normKey(t.debt_name))
+        if (d) d.remaining = round2(Math.max(0, d.remaining - t.amount))
+      }
+    }
+
+    return { baseProposal: map[activeKey] ?? null, debtsBeforeActive: preDebts }
+  }, [data, activeCycleView, depositInput, editingFunded])
 
   const isFundedLocked = !!activeCycleView?.run && !editingFunded
+
+  // Apply Leftover (Top up less / Roll over) + manual amount overrides live into Goal Sweep
+  const proposal = useMemo<CycleProposal | null>(() => {
+    if (!baseProposal || !data) return null
+    if (isFundedLocked) return baseProposal
+
+    const leftovers: Record<string, BucketLeftoverInput> = {}
+    for (const [bucket, raw] of Object.entries(leftoverInputs)) {
+      const val = round2(Math.max(0, parseFloat(raw) || 0))
+      if (val > 0) {
+        leftovers[bucket] = {
+          amount: val,
+          mode: leftoverModes[bucket] ?? DEFAULT_LEFTOVER_MODE[bucket] ?? 'roll_over',
+        }
+      }
+    }
+    const manualOverrides: Record<string, number> = {}
+    for (const [bucket, raw] of Object.entries(bucketOverrides)) {
+      if (raw.trim() !== '' && Number.isFinite(Number(raw))) {
+        manualOverrides[bucket] = round2(Math.max(0, Number(raw)))
+      }
+    }
+
+    if (Object.keys(leftovers).length === 0 && Object.keys(manualOverrides).length === 0) {
+      return applyBucketAdjustments({
+        proposal: baseProposal,
+        leftovers: {},
+        manualOverrides: {},
+        planItems: data.planItems,
+        phase: data.phase,
+        debts: debtsBeforeActive,
+      })
+    }
+
+    return applyBucketAdjustments({
+      proposal: baseProposal,
+      leftovers,
+      manualOverrides,
+      planItems: data.planItems,
+      phase: data.phase,
+      debts: debtsBeforeActive,
+    })
+  }, [baseProposal, data, isFundedLocked, leftoverInputs, leftoverModes, bucketOverrides, debtsBeforeActive])
+
   const allChecked = !!proposal && proposal.buckets.length > 0 && proposal.buckets.every((b) => checkedBuckets.has(b.bucket))
 
   const switchMonth = (delta: number) => {
@@ -160,24 +265,6 @@ export default function AllocateView() {
     const income = Math.max(0, round2(parseFloat(depositInput) || 0))
     if (income <= 0) { toast('Enter the deposit amount first.'); return }
 
-    const transfers: TransferLine[] = []
-    for (const b of proposal.buckets) {
-      const raw = bucketOverrides[b.bucket]
-      if (raw !== undefined && raw.trim() !== '' && !isNaN(Number(raw))) {
-        const target = Math.max(0, round2(Number(raw)))
-        const ratio = b.amount > 0 ? target / b.amount : 1
-        let assigned = 0
-        b.items.forEach((it, idx) => {
-          const isLast = idx === b.items.length - 1
-          const amt = isLast ? round2(Math.max(0, target - assigned)) : round2(it.amount * ratio)
-          assigned += amt
-          if (amt > 0) transfers.push({ ...it, amount: amt })
-        })
-      } else {
-        transfers.push(...b.items)
-      }
-    }
-
     setBusy(true)
     try {
       const res = await fetch('/api/allocations', {
@@ -190,14 +277,14 @@ export default function AllocateView() {
           stream_key: activeCycleView.cycle.stream_key,
           pay_date: activeCycleView.cycle.pay_date,
           actual_income: income,
-          transfers,
+          transfers: proposal.transfers,
         }),
       })
       if (!res.ok) { toast((await res.json().catch(() => ({}))).error || 'Could not save.'); return }
       hapticSuccess()
       emitMoment(buildAllocationMoment({
         cycle: activeCycleView.cycle,
-        transfers,
+        transfers: proposal.transfers,
         phase2Ready: proposal.phase2_ready,
       }))
       setEditingFunded(false)
@@ -245,10 +332,10 @@ export default function AllocateView() {
       hapticSuccess()
       emitMoment({
         kind: 'encourage',
-        title: phase === 'phase2' ? 'HF Pay shifted to wealth' : 'HF Pay shifted to debt',
+        title: phase === 'phase2' ? 'Switched to Wealth Surge' : 'Switched to Debt Attack',
         body: phase === 'phase2'
-          ? 'TFSAs, Travel & Emergency HISA are now active on future HF paydays.'
-          : '100% of HF Pay is aimed at knocking out remaining debt first.',
+          ? 'TFSAs, Travel & Emergency HISA now sweep every payday.'
+          : 'Remaining cash on every payday sweeps straight to debt.',
       })
       await load(month)
       window.dispatchEvent(new CustomEvent('allocation-updated'))
@@ -295,8 +382,7 @@ export default function AllocateView() {
 
   const openPlanSheet = () => {
     hapticTap()
-    const key = activeCycleView?.cycle.stream_key
-    setPlanTab(key === 'henriette_goals' || key === 'ccb' ? key : 'jean_living')
+    setPlanTab(activeCycleView?.cycle.role === 'ccb' ? 'goals' : 'accounts')
     setEditingItem(null)
     setPlanSheetOpen(true)
   }
@@ -312,31 +398,42 @@ export default function AllocateView() {
   }
   if (!data || !activeCycleView || !proposal) return null
 
-  const subtitle = activeCycleView.cycle.role === 'goals' && data.phase === 'phase2'
-    ? 'TFSAs, Travel & Emergency HISA'
-    : activeCycleView.cycle.coverage_label
+  const subtitle = activeCycleView.cycle.coverage_label
 
-  const ajItems = data.planItems.filter((p) => p.stream_key === 'jean_living')
+  const accountGroups = [
+    { name: 'Bills Hub', caption: 'All housing, utility & Noah PAD bills + Noah expenses' },
+    { name: 'Food Account', caption: 'Groceries & eating out' },
+    { name: 'Car Account', caption: 'MPI Day 22, gas, upkeep & Uber' },
+    { name: 'Paycheque Hub', caption: 'Stays in landing account (no transfer out)' },
+    { name: 'Emergency HISA', caption: 'Steady $100/payday safety net' },
+  ].map((g) => {
+    const items = data.planItems.filter((p) => p.stream_key !== 'ccb' && p.phase === 'all' && p.bucket === g.name)
+    const total = round2(items.reduce((s, x) => s + Number(x.monthly_amount), 0))
+    return { ...g, items, total }
+  }).filter((g) => g.items.length > 0)
+
+  const debtPlanItems = data.planItems.filter((p) => p.stream_key !== 'ccb' && p.phase === 'phase1')
+  const wealthPlanItems = data.planItems.filter((p) => p.stream_key !== 'ccb' && p.phase === 'phase2')
   const ccbItems = data.planItems.filter((p) => p.stream_key === 'ccb')
-  const hfDebtItems = data.planItems.filter((p) => p.stream_key === 'henriette_goals' && (p.phase === 'phase1' || p.phase === 'all'))
-  const hfWealthItems = data.planItems.filter((p) => p.stream_key === 'henriette_goals' && p.phase === 'phase2')
 
   const renderPlanRow = (it: AllocationPlanItem) => {
-    const dueLabel = it.stream_key === 'henriette_goals' && it.due_day === 2
-      ? ' · Days 2 & 17'
-      : it.due_day
-        ? ` · Day ${it.due_day}`
-        : it.split_rule === 'cycle_1'
-          ? ' · 1st-half pay'
-          : it.split_rule === 'cycle_2'
-            ? ' · 2nd-half pay'
-            : ''
+    const dueLabel = it.due_day
+      ? `Day ${it.due_day}`
+      : it.split_rule === 'debt_snowball'
+        ? 'Every payday sweep'
+        : it.split_rule === 'flex_remainder'
+          ? 'Every payday remainder'
+          : it.split_rule === 'cycle_1'
+            ? 'Start of month'
+            : it.split_rule === 'cycle_2'
+              ? 'Mid-month'
+              : 'Even across paydays'
     return (
       <div key={it.id} className="vision-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
         <div style={{ minWidth: 0 }}>
           <div style={{ fontSize: 'var(--fs-sm)', fontWeight: 600 }}>{it.name}</div>
           <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>
-            {it.bucket}{dueLabel}{it.split_rule === 'flex_remainder' ? ' · auto remainder' : ''}
+            {dueLabel}
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
@@ -387,7 +484,7 @@ export default function AllocateView() {
         </button>
       </div>
 
-      {/* Plain Human Income Stream Pills */}
+      {/* Plain Human Income Stream Pills (chronological) */}
       <div className="chip-scroll" style={{ padding: '2px 0' }}>
         {data.cycles.map((cv) => {
           const active = cv.cycle.cycle_key === activeCycleView.cycle.cycle_key
@@ -453,13 +550,13 @@ export default function AllocateView() {
 
         {proposal.shortfall > 0 && (
           <div className="vision-row" style={{ background: 'var(--warning-soft)', color: 'var(--warning-ink)', fontSize: 'var(--fs-xs)', fontWeight: 600 }}>
-            Short by {money(proposal.shortfall)} — trim a flexible bucket or cover from Emergency HISA.
+            Short by {money(proposal.shortfall)} — enter leftover balances or trim a flexible bucket.
           </div>
         )}
 
         {proposal.phase2_ready && data.phase === 'phase1' && (
           <button className="vision-cta" disabled={busy} onClick={() => handleSetPhase('phase2')} style={{ width: '100%' }}>
-            Debt cleared — switch HF Pay to TFSAs &amp; Reserves
+            Debt cleared — switch sweep to TFSAs &amp; Reserves
           </button>
         )}
 
@@ -477,7 +574,13 @@ export default function AllocateView() {
           {proposal.buckets.map((b) => {
             const checked = checkedBuckets.has(b.bucket) || isFundedLocked
             const open = expandedBucket === b.bucket
-            const valStr = bucketOverrides[b.bucket] !== undefined ? bucketOverrides[b.bucket] : String(b.amount)
+            const isHub = HUB_SET.has(b.bucket) && !b.is_sweep
+            const isSweep = !!b.is_sweep
+            const loRaw = leftoverInputs[b.bucket] ?? ''
+            const loNum = round2(Math.max(0, parseFloat(loRaw) || 0))
+            const loMode: LeftoverMode = leftoverModes[b.bucket] ?? DEFAULT_LEFTOVER_MODE[b.bucket] ?? 'roll_over'
+            const hasManual = bucketOverrides[b.bucket] !== undefined && bucketOverrides[b.bucket].trim() !== ''
+            const valStr = hasManual ? bucketOverrides[b.bucket] : String(b.amount)
 
             return (
               <div key={b.bucket} className={`vision-row${checked ? ' vision-row--checked' : ''}`} style={{ display: 'grid', gap: open ? 10 : 0 }}>
@@ -505,29 +608,48 @@ export default function AllocateView() {
                       font: 'inherit',
                       color: 'inherit',
                       cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 5,
+                      display: 'grid',
+                      gap: 1,
                     }}
                   >
-                    <span style={{ fontSize: 'var(--fs-base)', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {b.bucket}
+                    <span style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 }}>
+                      <span style={{ fontSize: 'var(--fs-base)', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {b.bucket}
+                      </span>
+                      {b.is_keep_in_hub && (
+                        <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', fontWeight: 400, flexShrink: 0 }}>· keep here</span>
+                      )}
+                      {isSweep && (
+                        <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', fontWeight: 400, flexShrink: 0 }}>· auto</span>
+                      )}
+                      <ChevronDown
+                        size={13}
+                        style={{
+                          color: 'var(--text-muted)',
+                          flexShrink: 0,
+                          transform: open ? 'rotate(180deg)' : 'none',
+                          transition: 'transform 0.2s ease',
+                        }}
+                      />
                     </span>
-                    {b.is_flex && (
-                      <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', fontWeight: 400 }}>· auto</span>
-                    )}
-                    <ChevronDown
-                      size={13}
-                      style={{
-                        color: 'var(--text-muted)',
-                        flexShrink: 0,
-                        transform: open ? 'rotate(180deg)' : 'none',
-                        transition: 'transform 0.2s ease',
-                      }}
-                    />
+
+                    {/* Quiet inline status badges for Leftover / Boosted Sweep */}
+                    {b.saved_to_goal && b.saved_to_goal > 0 ? (
+                      <span style={{ fontSize: 'var(--fs-2xs)', color: 'var(--accent)', fontWeight: 600 }}>
+                        −{money(b.saved_to_goal)} topped up
+                      </span>
+                    ) : b.leftover_amount && b.leftover_amount > 0 && b.leftover_mode === 'roll_over' ? (
+                      <span style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text-muted)', fontWeight: 500 }}>
+                        {money(b.available_in_account ?? b.amount)} ready in account
+                      </span>
+                    ) : isSweep && b.sweep_delta && Math.abs(b.sweep_delta) >= 0.01 ? (
+                      <span style={{ fontSize: 'var(--fs-2xs)', color: b.sweep_delta > 0 ? 'var(--accent)' : 'var(--text-muted)', fontWeight: 600 }}>
+                        {b.sweep_delta > 0 ? `+${money(b.sweep_delta)} boosted` : `${money(b.sweep_delta)} adjusted`}
+                      </span>
+                    ) : null}
                   </button>
 
-                  {isFundedLocked ? (
+                  {isFundedLocked || isSweep ? (
                     <span style={{ fontSize: 'var(--fs-base)', fontWeight: 700, flexShrink: 0 }}>
                       {money(b.amount)}
                     </span>
@@ -556,17 +678,90 @@ export default function AllocateView() {
                 </div>
 
                 {open && (
-                  <div style={{ paddingLeft: 35, paddingTop: 8, borderTop: '1px solid var(--border)', display: 'grid', gap: 5 }}>
-                    {b.items.map((it, idx) => (
-                      <div key={`${it.name}-${idx}`} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>
-                        <span>
-                          {it.name}
-                          {it.due_day ? ` · Day ${it.due_day}` : ''}
-                          {it.wipes_out_debt ? ' · paid off ✓' : ''}
-                        </span>
-                        <span style={{ fontWeight: 600, color: 'var(--text-secondary)', flexShrink: 0 }}>{money(it.amount)}</span>
+                  <div style={{ paddingLeft: 35, paddingTop: 8, borderTop: '1px solid var(--border)', display: 'grid', gap: 9 }}>
+                    {/* Optional Leftover -> Top up less vs Roll over (for all 4 real accounts!) */}
+                    {isHub && !isFundedLocked && (
+                      <div style={{ display: 'grid', gap: 8, paddingBottom: 8, borderBottom: '1px solid var(--border)' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                          <span style={{ fontSize: 'var(--fs-xs)', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                            Leftover in account?
+                          </span>
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                            {(loNum > 0 || hasManual) && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setLeftoverInputs((p) => ({ ...p, [b.bucket]: '' }))
+                                  setBucketOverrides((p) => { const n = { ...p }; delete n[b.bucket]; return n })
+                                }}
+                                style={{ background: 'none', border: 'none', padding: 0, fontSize: 'var(--fs-2xs)', fontWeight: 600, color: 'var(--text-muted)', cursor: 'pointer' }}
+                              >
+                                Reset
+                              </button>
+                            )}
+                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                              <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', fontWeight: 600 }}>$</span>
+                              <input
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                placeholder="0"
+                                value={loRaw}
+                                onChange={(e) => {
+                                  setBucketOverrides((p) => { const n = { ...p }; delete n[b.bucket]; return n })
+                                  setLeftoverInputs((p) => ({ ...p, [b.bucket]: e.target.value }))
+                                }}
+                                aria-label={`Leftover balance in ${b.bucket}`}
+                                className="vision-input"
+                                style={{ width: 82, height: 32, padding: '0 8px', textAlign: 'right', fontSize: 'var(--fs-xs)', fontWeight: 600, borderRadius: 10 }}
+                              />
+                            </div>
+                          </div>
+                        </div>
+
+                        {loNum > 0 && (
+                          <div style={{ display: 'grid', gap: 6 }}>
+                            <div className="liquid-seg" style={{ justifySelf: 'start' }}>
+                              <button
+                                type="button"
+                                className={loMode === 'top_up' ? 'active' : ''}
+                                onClick={() => setAccountLeftoverMode(b.bucket, 'top_up')}
+                                style={{ fontSize: 'var(--fs-xs)', padding: '5px 12px' }}
+                              >
+                                Top up less
+                              </button>
+                              <button
+                                type="button"
+                                className={loMode === 'roll_over' ? 'active' : ''}
+                                onClick={() => setAccountLeftoverMode(b.bucket, 'roll_over')}
+                                style={{ fontSize: 'var(--fs-xs)', padding: '5px 12px' }}
+                              >
+                                Roll over
+                              </button>
+                            </div>
+                            <div style={{ fontSize: 'var(--fs-2xs)', color: loMode === 'top_up' ? 'var(--accent)' : 'var(--text-muted)', lineHeight: 1.4 }}>
+                              {loMode === 'top_up'
+                                ? `Transfers ${money(b.amount)} to refill to ${money(b.planned_amount ?? b.amount)} · sends +${money(b.saved_to_goal ?? 0)} to ${data.phase === 'phase1' ? 'debt' : 'Emergency HISA'}.`
+                                : `Transfers full ${money(b.amount)} · leaves ${money(b.available_in_account ?? b.amount)} ready in ${b.bucket}.`}
+                            </div>
+                          </div>
+                        )}
                       </div>
-                    ))}
+                    )}
+
+                    {/* Line items inside this account / bucket */}
+                    <div style={{ display: 'grid', gap: 5 }}>
+                      {b.items.map((it, idx) => (
+                        <div key={`${it.name}-${idx}`} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>
+                          <span>
+                            {it.name}
+                            {it.due_day ? ` · Day ${it.due_day}` : ''}
+                            {it.wipes_out_debt ? ' · paid off ✓' : ''}
+                          </span>
+                          <span style={{ fontWeight: 600, color: 'var(--text-secondary)', flexShrink: 0 }}>{money(it.amount)}</span>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 )}
               </div>
@@ -598,7 +793,7 @@ export default function AllocateView() {
         )}
       </div>
 
-      {/* In-Place 2027 Plan Sheet (strict per-stream tabs) */}
+      {/* In-Place 2027 Plan Sheet (Unified 4 Accounts | Debt & Wealth) */}
       {planSheetOpen && createPortal(
         <div className="modal-backdrop" onClick={() => { setPlanSheetOpen(false); setEditingItem(null) }}>
           <div className="modal-card glass modal-tall" style={{ width: 'min(540px, 100%)' }} onClick={(e) => e.stopPropagation()}>
@@ -609,14 +804,11 @@ export default function AllocateView() {
 
             <div style={{ flexShrink: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
               <div className="liquid-seg">
-                <button className={planTab === 'jean_living' ? 'active' : ''} onClick={() => { hapticSelect(); setPlanTab('jean_living'); setEditingItem(null) }}>
-                  AJ Pay
+                <button className={planTab === 'accounts' ? 'active' : ''} onClick={() => { hapticSelect(); setPlanTab('accounts'); setEditingItem(null) }}>
+                  4 Accounts
                 </button>
-                <button className={planTab === 'henriette_goals' ? 'active' : ''} onClick={() => { hapticSelect(); setPlanTab('henriette_goals'); setEditingItem(null) }}>
-                  HF Pay
-                </button>
-                <button className={planTab === 'ccb' ? 'active' : ''} onClick={() => { hapticSelect(); setPlanTab('ccb'); setEditingItem(null) }}>
-                  CCB
+                <button className={planTab === 'goals' ? 'active' : ''} onClick={() => { hapticSelect(); setPlanTab('goals'); setEditingItem(null) }}>
+                  Debt &amp; Wealth
                 </button>
               </div>
               <button className="vision-pill" onClick={() => setEditingItem('new')} style={{ fontSize: 'var(--fs-xs)' }}>
@@ -624,12 +816,11 @@ export default function AllocateView() {
               </button>
             </div>
 
-            <div style={{ flex: 1, overflowY: 'auto', display: 'grid', gap: 10, paddingBottom: 8, alignContent: 'start' }}>
+            <div style={{ flex: 1, overflowY: 'auto', display: 'grid', gap: 12, paddingBottom: 10, alignContent: 'start' }}>
               {editingItem && (
                 <InlinePlanForm
                   item={editingItem === 'new' ? undefined : editingItem}
-                  defaultStream={planTab}
-                  defaultPhase={planTab === 'henriette_goals' ? data.phase : 'all'}
+                  defaultPhase={planTab === 'goals' ? data.phase : 'all'}
                   funds={data.funds}
                   debts={data.debts}
                   busy={busy}
@@ -639,31 +830,29 @@ export default function AllocateView() {
                 />
               )}
 
-              {planTab === 'jean_living' && (
-                <>
+              {planTab === 'accounts' && (
+                <div style={{ display: 'grid', gap: 12 }}>
                   <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', padding: '0 4px', lineHeight: 1.45 }}>
-                    Covers household bills, groceries, car &amp; family living (~$2,800 × 2/mo). Emergency Buffer auto-adjusts to actual pay.
+                    Every paycheque funds dated bills on time, divides steady living evenly across all 4 regular paydays, and sweeps every leftover dollar to debt or savings.
                   </div>
-                  <div style={{ display: 'grid', gap: 8 }}>
-                    {ajItems.map(renderPlanRow)}
-                  </div>
-                </>
+                  {accountGroups.map((g) => (
+                    <div key={g.name} className="vision-card" style={{ padding: 14, gap: 8 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                        <span style={{ fontSize: 'var(--fs-sm)', fontWeight: 700 }}>{g.name}</span>
+                        <span style={{ fontSize: 'var(--fs-xs)', fontWeight: 700, color: 'var(--accent)' }}>{money(g.total)}/mo</span>
+                      </div>
+                      <div style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text-muted)' }}>{g.caption}</div>
+                      <div style={{ display: 'grid', gap: 6 }}>
+                        {g.items.map(renderPlanRow)}
+                      </div>
+                    </div>
+                  ))}
+                </div>
               )}
 
-              {planTab === 'ccb' && (
-                <>
-                  <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', padding: '0 4px', lineHeight: 1.45 }}>
-                    Monthly Canada Child Benefit on the 20th — goes straight to Noah’s RESP.
-                  </div>
-                  <div style={{ display: 'grid', gap: 8 }}>
-                    {ccbItems.map(renderPlanRow)}
-                  </div>
-                </>
-              )}
-
-              {planTab === 'henriette_goals' && (
-                <div style={{ display: 'grid', gap: 14 }}>
-                  {/* Section 1: Active Debt Payoff */}
+              {planTab === 'goals' && (
+                <div style={{ display: 'grid', gap: 12 }}>
+                  {/* Now: Paying Off Debt */}
                   <div className="vision-card" style={{ padding: 14, gap: 8 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                       <span style={{ fontSize: 'var(--fs-sm)', fontWeight: 700 }}>Now · Paying Off Debt</span>
@@ -676,14 +865,14 @@ export default function AllocateView() {
                       )}
                     </div>
                     <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', lineHeight: 1.4 }}>
-                      100% of HF Pay knocks out smallest balances first until all non-mortgage debt hits $0.
+                      RBC Loan hits on Days 2 &amp; 17; every remaining dollar on every payday sweeps smallest-balance-first until debt is $0.
                     </div>
-                    <div style={{ display: 'grid', gap: 8 }}>
-                      {hfDebtItems.map(renderPlanRow)}
+                    <div style={{ display: 'grid', gap: 6 }}>
+                      {debtPlanItems.map(renderPlanRow)}
                     </div>
                   </div>
 
-                  {/* Section 2: After Debt Is $0 */}
+                  {/* After Debt Is $0 */}
                   <div className="vision-card" style={{ padding: 14, gap: 8 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                       <span style={{ fontSize: 'var(--fs-sm)', fontWeight: 700 }}>After Debt Is $0 · TFSAs &amp; Savings</span>
@@ -694,16 +883,30 @@ export default function AllocateView() {
                       )}
                     </div>
                     <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', lineHeight: 1.4 }}>
-                      Once debt is $0, HF Pay shifts automatically into TFSAs, Travel &amp; Emergency HISA.
+                      Once non-mortgage debt hits $0, every payday&apos;s surplus shifts to TFSAs, Travel &amp; Emergency HISA.
                     </div>
-                    <div style={{ display: 'grid', gap: 8 }}>
-                      {hfWealthItems.map(renderPlanRow)}
+                    <div style={{ display: 'grid', gap: 6 }}>
+                      {wealthPlanItems.map(renderPlanRow)}
                     </div>
                     {data.phase === 'phase1' && (
                       <button className="vision-pill" disabled={busy} onClick={() => handleSetPhase('phase2')} style={{ justifySelf: 'start', fontSize: 'var(--fs-xs)', marginTop: 2 }}>
                         Switch to After-Debt Plan
                       </button>
                     )}
+                  </div>
+
+                  {/* CCB -> Noah RESP */}
+                  <div className="vision-card" style={{ padding: 14, gap: 8 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                      <span style={{ fontSize: 'var(--fs-sm)', fontWeight: 700 }}>CCB · Noah RESP</span>
+                      <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', fontWeight: 600 }}>Monthly</span>
+                    </div>
+                    <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', lineHeight: 1.4 }}>
+                      Canada Child Benefit arrives on the 20th and goes straight to Noah&apos;s RESP.
+                    </div>
+                    <div style={{ display: 'grid', gap: 6 }}>
+                      {ccbItems.map(renderPlanRow)}
+                    </div>
                   </div>
                 </div>
               )}
@@ -718,7 +921,6 @@ export default function AllocateView() {
 
 function InlinePlanForm({
   item,
-  defaultStream,
   defaultPhase,
   funds,
   debts,
@@ -728,7 +930,6 @@ function InlinePlanForm({
   onCancel,
 }: {
   item?: Partial<AllocationPlanItem>
-  defaultStream: StreamTab
   defaultPhase: 'all' | 'phase1' | 'phase2'
   funds: { id: string; name: string }[]
   debts: DebtBalance[]
@@ -738,11 +939,11 @@ function InlinePlanForm({
   onCancel: () => void
 }) {
   const [name, setName] = useState(item?.name ?? '')
-  const [category, setCategory] = useState(item?.category ?? 'Housing')
-  const [bucket, setBucket] = useState(item?.bucket ?? 'Joint Chequing')
+  const [category] = useState(item?.category ?? 'Housing')
+  const [bucket, setBucket] = useState(item?.bucket ?? 'Bills Hub')
   const [monthly, setMonthly] = useState(item?.monthly_amount != null ? String(item.monthly_amount) : '')
   const [dueDay, setDueDay] = useState(item?.due_day != null ? String(item.due_day) : '')
-  const [streamKey, setStreamKey] = useState(item?.stream_key ?? defaultStream)
+  const [streamKey, setStreamKey] = useState(item?.stream_key ?? 'household')
   const [phase, setPhase] = useState<'all' | 'phase1' | 'phase2'>(item?.phase ?? defaultPhase)
   const [splitRule, setSplitRule] = useState<string>(item?.split_rule ?? 'auto')
   const [fundId, setFundId] = useState(item?.linked_fund_id ?? '')
@@ -755,32 +956,25 @@ function InlinePlanForm({
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
         <input className="vision-input" placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />
-        <input className="vision-input" placeholder="Bucket" value={bucket} onChange={(e) => setBucket(e.target.value)} />
-        <input className="vision-input" type="number" step="0.01" placeholder="Monthly $" value={monthly} onChange={(e) => setMonthly(e.target.value)} />
-        <input className="vision-input" type="number" min="1" max="31" placeholder="Due day" value={dueDay} onChange={(e) => setDueDay(e.target.value)} />
-        <select className="vision-input" value={streamKey} onChange={(e) => setStreamKey(e.target.value)}>
-          <option value="jean_living">AJ Pay</option>
-          <option value="henriette_goals">HF Pay</option>
-          <option value="ccb">CCB</option>
+        <select className="vision-input" value={bucket} onChange={(e) => setBucket(e.target.value)}>
+          {ALL_PLAN_BUCKETS.map((b) => <option key={b} value={b}>{b}</option>)}
         </select>
-        {streamKey === 'henriette_goals' ? (
-          <select className="vision-input" value={phase} onChange={(e) => setPhase(e.target.value as 'all' | 'phase1' | 'phase2')}>
-            <option value="phase1">While paying off debt</option>
-            <option value="phase2">After debt is $0</option>
-            <option value="all">Always</option>
-          </select>
-        ) : (
-          <select className="vision-input" value={splitRule} onChange={(e) => setSplitRule(e.target.value)}>
-            <option value="auto">Auto by due day</option>
-            <option value="cycle_1">1st of month (Cycle 1)</option>
-            <option value="cycle_2">15th of month (Cycle 2)</option>
-            <option value="50_50">50 / 50</option>
-            <option value="custom_c1">Weighted</option>
-            <option value="flex_remainder">Auto remainder</option>
-            <option value="debt_snowball">Debt snowball</option>
-            <option value="monthly">Monthly</option>
-          </select>
-        )}
+        <input className="vision-input" type="number" step="0.01" placeholder="Monthly $" value={monthly} onChange={(e) => setMonthly(e.target.value)} />
+        <input className="vision-input" type="number" min="1" max="31" placeholder="Due day (optional)" value={dueDay} onChange={(e) => setDueDay(e.target.value)} />
+        <select className="vision-input" value={phase} onChange={(e) => setPhase(e.target.value as 'all' | 'phase1' | 'phase2')}>
+          <option value="all">Every month (4 Accounts)</option>
+          <option value="phase1">While paying off debt</option>
+          <option value="phase2">After debt is $0</option>
+        </select>
+        <select className="vision-input" value={splitRule} onChange={(e) => setSplitRule(e.target.value)}>
+          <option value="auto">Auto (on-time / even)</option>
+          <option value="cycle_1">Start of month</option>
+          <option value="cycle_2">Mid-month</option>
+          <option value="custom_c1">Weighted</option>
+          <option value="debt_snowball">Debt snowball sweep</option>
+          <option value="flex_remainder">Auto remainder sweep</option>
+          <option value="monthly">Monthly (CCB)</option>
+        </select>
         <select className="vision-input" value={fundId} onChange={(e) => setFundId(e.target.value)}>
           <option value="">No reserve link</option>
           {funds.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
@@ -802,9 +996,9 @@ function InlinePlanForm({
             bucket: bucket.trim(),
             monthly_amount: parseFloat(monthly) || 0,
             due_day: dueDay ? Number(dueDay) : null,
-            stream_key: streamKey,
-            phase: streamKey === 'henriette_goals' ? phase : 'all',
-            split_rule: splitRule as any,
+            stream_key: bucket === 'Noah RESP' ? 'ccb' : streamKey === 'ccb' ? 'household' : streamKey,
+            phase: bucket === 'Noah RESP' ? 'all' : phase,
+            split_rule: (bucket === 'Noah RESP' ? 'monthly' : splitRule) as any,
             linked_fund_id: fundId || null,
             linked_debt_name: debtName || null,
             cycle_1_amount: item?.cycle_1_amount ?? null,

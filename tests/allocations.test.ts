@@ -1,13 +1,15 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  generateMonthCycles,
-  computeCycleProposal,
-  projectDebtPayoff,
+  applyBucketAdjustments,
+  computeMonthProposals,
   computeRespLifetime,
+  generateMonthCycles,
   pickUpNextCycle,
-  type AllocationStream,
+  projectDebtPayoff,
+  round2,
   type AllocationPlanItem,
+  type AllocationStream,
   type DebtBalance,
 } from '../src/lib/allocations'
 
@@ -18,32 +20,46 @@ const STREAMS: AllocationStream[] = [
 ]
 
 const PLAN: AllocationPlanItem[] = [
-  { id: 'p1', phase: 'all', stream_key: 'jean_living', name: 'Noah Daycare', category: 'Baby', bucket: 'Joint Chequing', monthly_amount: 200, due_day: 1, split_rule: 'auto', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: null, linked_registered: null, sort: 10, active: true, notes: null },
-  { id: 'p2', phase: 'all', stream_key: 'jean_living', name: 'Property Tax (TIPP)', category: 'Housing', bucket: 'Joint Chequing', monthly_amount: 168, due_day: 1, split_rule: 'auto', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: null, linked_registered: null, sort: 11, active: true, notes: null },
-  { id: 'p3', phase: 'all', stream_key: 'jean_living', name: 'Housing / Maintenance', category: 'Housing', bucket: 'Joint Chequing', monthly_amount: 100, due_day: 1, split_rule: 'auto', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: 'f-home', linked_registered: null, sort: 12, active: true, notes: null },
-  { id: 'p4', phase: 'all', stream_key: 'jean_living', name: 'Koodo Mobile', category: 'Utilities', bucket: 'Joint Chequing', monthly_amount: 39.20, due_day: 2, split_rule: 'auto', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: null, linked_registered: null, sort: 13, active: true, notes: null },
-  { id: 'p5', phase: 'all', stream_key: 'jean_living', name: 'Gym', category: 'Health', bucket: 'Personal & Fun', monthly_amount: 73, due_day: 3, split_rule: 'auto', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: null, linked_registered: null, sort: 14, active: true, notes: null },
-  { id: 'p6', phase: 'all', stream_key: 'jean_living', name: 'Subs', category: 'Subscriptions', bucket: 'Perso Chequing', monthly_amount: 30, due_day: 5, split_rule: 'auto', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: null, linked_registered: null, sort: 15, active: true, notes: null },
-  { id: 'p7', phase: 'all', stream_key: 'jean_living', name: 'Internet', category: 'Utilities', bucket: 'Joint Chequing', monthly_amount: 56, due_day: 6, split_rule: 'auto', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: null, linked_registered: null, sort: 20, active: true, notes: null },
-  { id: 'p8', phase: 'all', stream_key: 'jean_living', name: 'Term Insurance', category: 'Health', bucket: 'Joint Chequing', monthly_amount: 65.55, due_day: 8, split_rule: 'auto', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: null, linked_registered: null, sort: 21, active: true, notes: null },
-  { id: 'p9', phase: 'all', stream_key: 'jean_living', name: 'Hydro', category: 'Utilities', bucket: 'Joint Chequing', monthly_amount: 270, due_day: 8, split_rule: 'auto', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: null, linked_registered: null, sort: 22, active: true, notes: null },
-  { id: 'p10', phase: 'all', stream_key: 'jean_living', name: 'RBC fee', category: 'Utilities', bucket: 'Perso Chequing', monthly_amount: 20, due_day: 9, split_rule: 'auto', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: null, linked_registered: null, sort: 23, active: true, notes: null },
-  { id: 'p11', phase: 'all', stream_key: 'jean_living', name: 'Mortgage', category: 'Housing', bucket: 'Joint Chequing', monthly_amount: 1340, due_day: 15, split_rule: 'auto', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: null, linked_registered: null, sort: 30, active: true, notes: null },
-  { id: 'p12', phase: 'all', stream_key: 'jean_living', name: 'Home Insurance', category: 'Housing', bucket: 'Joint Chequing', monthly_amount: 123.74, due_day: 15, split_rule: 'auto', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: null, linked_registered: null, sort: 31, active: true, notes: null },
-  { id: 'p13', phase: 'all', stream_key: 'jean_living', name: 'Water', category: 'Utilities', bucket: 'Joint Chequing', monthly_amount: 150, due_day: 15, split_rule: 'auto', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: null, linked_registered: null, sort: 32, active: true, notes: null },
-  { id: 'p14', phase: 'all', stream_key: 'jean_living', name: 'Fido', category: 'Utilities', bucket: 'Joint Chequing', monthly_amount: 109.78, due_day: 20, split_rule: 'auto', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: null, linked_registered: null, sort: 33, active: true, notes: null },
-  { id: 'p15', phase: 'all', stream_key: 'jean_living', name: 'Car (MPI, gas, maint)', category: 'Transportation', bucket: 'Transpo', monthly_amount: 350, due_day: 22, split_rule: 'custom_c1', cycle_1_amount: 162.78, linked_debt_name: null, linked_fund_id: null, linked_registered: null, sort: 34, active: true, notes: null },
-  { id: 'p16', phase: 'all', stream_key: 'jean_living', name: 'Groceries', category: 'Food', bucket: 'Food', monthly_amount: 1000, due_day: null, split_rule: 'custom_c1', cycle_1_amount: 600, linked_debt_name: null, linked_fund_id: null, linked_registered: null, sort: 40, active: true, notes: null },
-  { id: 'p17', phase: 'all', stream_key: 'jean_living', name: 'Eating Out', category: 'Food', bucket: 'Food', monthly_amount: 200, due_day: null, split_rule: '50_50', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: null, linked_registered: null, sort: 41, active: true, notes: null },
-  { id: 'p18', phase: 'all', stream_key: 'jean_living', name: 'Uber', category: 'Transportation', bucket: 'Transpo', monthly_amount: 50, due_day: null, split_rule: '50_50', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: null, linked_registered: null, sort: 50, active: true, notes: null },
-  { id: 'p19', phase: 'all', stream_key: 'jean_living', name: 'Noah Expenses', category: 'Baby', bucket: 'Joint Chequing', monthly_amount: 300, due_day: null, split_rule: '50_50', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: null, linked_registered: null, sort: 60, active: true, notes: null },
-  { id: 'p20', phase: 'all', stream_key: 'jean_living', name: 'Fun Jean', category: 'Fun Money', bucket: 'Personal & Fun', monthly_amount: 200, due_day: null, split_rule: '50_50', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: null, linked_registered: null, sort: 70, active: true, notes: null },
-  { id: 'p21', phase: 'all', stream_key: 'jean_living', name: 'Fun Henriette', category: 'Fun Money', bucket: 'Personal & Fun', monthly_amount: 200, due_day: null, split_rule: '50_50', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: null, linked_registered: null, sort: 71, active: true, notes: null },
-  { id: 'p22', phase: 'all', stream_key: 'jean_living', name: 'HF Personal Care', category: 'Personal', bucket: 'Personal & Fun', monthly_amount: 250, due_day: null, split_rule: 'cycle_1', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: null, linked_registered: null, sort: 80, active: true, notes: null },
-  { id: 'p23', phase: 'all', stream_key: 'jean_living', name: 'Emergency Buffer', category: 'Emergency fund', bucket: 'Emergency HISA', monthly_amount: 400, due_day: null, split_rule: 'flex_remainder', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: 'f-emerg', linked_registered: null, sort: 90, active: true, notes: null },
-  { id: 'p24', phase: 'phase1', stream_key: 'henriette_goals', name: 'RBC Loan (Dad support)', category: 'Debt Repayment', bucket: 'RBC Loan', monthly_amount: 282, due_day: 2, split_rule: '50_50', cycle_1_amount: null, linked_debt_name: 'HF RBC Loan - Dad support', linked_fund_id: null, linked_registered: null, sort: 100, active: true, notes: null },
-  { id: 'p25', phase: 'phase1', stream_key: 'henriette_goals', name: 'JH Margin Snowball', category: 'Debt Repayment', bucket: 'JH Margin', monthly_amount: 3632.04, due_day: null, split_rule: 'debt_snowball', cycle_1_amount: null, linked_debt_name: '*snowball*', linked_fund_id: null, linked_registered: null, sort: 25, active: true, notes: null },
-  { id: 'p26', phase: 'all', stream_key: 'ccb', name: 'Noah RESP (CCB)', category: 'AN Saving', bucket: 'Noah RESP', monthly_amount: 334.67, due_day: 20, split_rule: 'monthly', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: null, linked_registered: 'Noah:RESP', sort: 26, active: true, notes: null },
+  // Bills Hub ($2,922.27/mo)
+  { id: 'p1', phase: 'all', stream_key: 'household', name: 'Noah Daycare', category: 'Baby', bucket: 'Bills Hub', monthly_amount: 200, due_day: 1, split_rule: 'auto', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: null, linked_registered: null, sort: 10, active: true, notes: null },
+  { id: 'p2', phase: 'all', stream_key: 'household', name: 'Property Tax (TIPP)', category: 'Housing', bucket: 'Bills Hub', monthly_amount: 168, due_day: 1, split_rule: 'auto', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: null, linked_registered: null, sort: 11, active: true, notes: null },
+  { id: 'p3', phase: 'all', stream_key: 'household', name: 'Housing / Maintenance', category: 'Housing', bucket: 'Bills Hub', monthly_amount: 100, due_day: 1, split_rule: 'auto', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: 'f-home', linked_registered: null, sort: 12, active: true, notes: null },
+  { id: 'p4', phase: 'all', stream_key: 'household', name: 'Koodo Mobile', category: 'Utilities', bucket: 'Bills Hub', monthly_amount: 39.20, due_day: 2, split_rule: 'auto', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: null, linked_registered: null, sort: 13, active: true, notes: null },
+  { id: 'p7', phase: 'all', stream_key: 'household', name: 'Internet (Shaw)', category: 'Utilities', bucket: 'Bills Hub', monthly_amount: 56, due_day: 6, split_rule: 'auto', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: null, linked_registered: null, sort: 20, active: true, notes: null },
+  { id: 'p8', phase: 'all', stream_key: 'household', name: 'Term Insurance (PolicyMe)', category: 'Health', bucket: 'Bills Hub', monthly_amount: 65.55, due_day: 8, split_rule: 'auto', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: null, linked_registered: null, sort: 21, active: true, notes: null },
+  { id: 'p9', phase: 'all', stream_key: 'household', name: 'Manitoba Hydro', category: 'Utilities', bucket: 'Bills Hub', monthly_amount: 270, due_day: 8, split_rule: 'auto', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: null, linked_registered: null, sort: 22, active: true, notes: null },
+  { id: 'p11', phase: 'all', stream_key: 'household', name: 'Mortgage', category: 'Housing', bucket: 'Bills Hub', monthly_amount: 1340, due_day: 15, split_rule: 'auto', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: null, linked_registered: null, sort: 30, active: true, notes: null },
+  { id: 'p12', phase: 'all', stream_key: 'household', name: 'Home Insurance', category: 'Housing', bucket: 'Bills Hub', monthly_amount: 123.74, due_day: 15, split_rule: 'auto', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: null, linked_registered: null, sort: 31, active: true, notes: null },
+  { id: 'p13', phase: 'all', stream_key: 'household', name: 'Water Bill', category: 'Utilities', bucket: 'Bills Hub', monthly_amount: 150, due_day: 15, split_rule: 'auto', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: null, linked_registered: null, sort: 32, active: true, notes: null },
+  { id: 'p14', phase: 'all', stream_key: 'household', name: 'Fido Mobile', category: 'Utilities', bucket: 'Bills Hub', monthly_amount: 109.78, due_day: 20, split_rule: 'auto', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: null, linked_registered: null, sort: 33, active: true, notes: null },
+  { id: 'p19', phase: 'all', stream_key: 'household', name: 'Noah Expenses', category: 'Baby', bucket: 'Bills Hub', monthly_amount: 300, due_day: null, split_rule: 'auto', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: null, linked_registered: null, sort: 60, active: true, notes: null },
+  // Food Account ($1,200/mo)
+  { id: 'p16', phase: 'all', stream_key: 'household', name: 'Groceries', category: 'Food', bucket: 'Food Account', monthly_amount: 1000, due_day: null, split_rule: 'auto', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: null, linked_registered: null, sort: 40, active: true, notes: null },
+  { id: 'p17', phase: 'all', stream_key: 'household', name: 'Eating Out', category: 'Food', bucket: 'Food Account', monthly_amount: 200, due_day: null, split_rule: 'auto', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: null, linked_registered: null, sort: 41, active: true, notes: null },
+  // Car Account ($400/mo)
+  { id: 'p15', phase: 'all', stream_key: 'household', name: 'MPI Car Insurance', category: 'Transportation', bucket: 'Car Account', monthly_amount: 187.22, due_day: 22, split_rule: 'auto', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: null, linked_registered: null, sort: 34, active: true, notes: null },
+  { id: 'p15b', phase: 'all', stream_key: 'household', name: 'Gas & Car Upkeep', category: 'Transportation', bucket: 'Car Account', monthly_amount: 162.78, due_day: null, split_rule: 'auto', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: null, linked_registered: null, sort: 51, active: true, notes: null },
+  { id: 'p18', phase: 'all', stream_key: 'household', name: 'Uber', category: 'Transportation', bucket: 'Car Account', monthly_amount: 50, due_day: null, split_rule: 'auto', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: null, linked_registered: null, sort: 52, active: true, notes: null },
+  // Paycheque Hub ($773/mo)
+  { id: 'p5', phase: 'all', stream_key: 'household', name: 'Gym Membership', category: 'Health', bucket: 'Paycheque Hub', monthly_amount: 73, due_day: 3, split_rule: 'auto', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: null, linked_registered: null, sort: 14, active: true, notes: null },
+  { id: 'p6', phase: 'all', stream_key: 'household', name: 'Subs (Netflix, Gmail, iCloud)', category: 'Subscriptions', bucket: 'Paycheque Hub', monthly_amount: 30, due_day: 5, split_rule: 'auto', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: null, linked_registered: null, sort: 15, active: true, notes: null },
+  { id: 'p10', phase: 'all', stream_key: 'household', name: 'RBC Monthly Fee', category: 'Utilities', bucket: 'Paycheque Hub', monthly_amount: 20, due_day: 9, split_rule: 'auto', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: null, linked_registered: null, sort: 23, active: true, notes: null },
+  { id: 'p20', phase: 'all', stream_key: 'household', name: 'Fun Money - Jean', category: 'Fun Money', bucket: 'Paycheque Hub', monthly_amount: 200, due_day: null, split_rule: 'auto', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: null, linked_registered: null, sort: 70, active: true, notes: null },
+  { id: 'p21', phase: 'all', stream_key: 'household', name: 'Fun Money - Henriette', category: 'Fun Money', bucket: 'Paycheque Hub', monthly_amount: 200, due_day: null, split_rule: 'auto', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: null, linked_registered: null, sort: 71, active: true, notes: null },
+  { id: 'p22', phase: 'all', stream_key: 'household', name: 'HF Personal Care', category: 'Personal', bucket: 'Paycheque Hub', monthly_amount: 250, due_day: null, split_rule: 'auto', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: null, linked_registered: null, sort: 80, active: true, notes: null },
+  // Steady Emergency Buffer ($400/mo)
+  { id: 'p23', phase: 'all', stream_key: 'household', name: 'Emergency Buffer', category: 'Emergency fund', bucket: 'Emergency HISA', monthly_amount: 400, due_day: null, split_rule: 'auto', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: 'f-emerg', linked_registered: null, sort: 90, active: true, notes: null },
+  // Phase 1 Debt items
+  { id: 'p24a', phase: 'phase1', stream_key: 'household', name: 'RBC Loan (1 of 2)', category: 'Debt Repayment', bucket: 'RBC Loan', monthly_amount: 141, due_day: 2, split_rule: 'auto', cycle_1_amount: null, linked_debt_name: 'HF RBC Loan - Dad support', linked_fund_id: null, linked_registered: null, sort: 100, active: true, notes: null },
+  { id: 'p24b', phase: 'phase1', stream_key: 'household', name: 'RBC Loan (2 of 2)', category: 'Debt Repayment', bucket: 'RBC Loan', monthly_amount: 141, due_day: 17, split_rule: 'auto', cycle_1_amount: null, linked_debt_name: 'HF RBC Loan - Dad support', linked_fund_id: null, linked_registered: null, sort: 101, active: true, notes: null },
+  { id: 'p25', phase: 'phase1', stream_key: 'household', name: 'Debt Snowball', category: 'Debt Repayment', bucket: 'JH Margin', monthly_amount: 3536.77, due_day: null, split_rule: 'debt_snowball', cycle_1_amount: null, linked_debt_name: '*snowball*', linked_fund_id: null, linked_registered: null, sort: 102, active: true, notes: null },
+  // Phase 2 Wealth items
+  { id: 'p27', phase: 'phase2', stream_key: 'household', name: 'HF TFSA', category: 'HF Saving', bucket: 'TFSA', monthly_amount: 1400, due_day: null, split_rule: 'auto', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: null, linked_registered: null, sort: 110, active: true, notes: null },
+  { id: 'p28', phase: 'phase2', stream_key: 'household', name: 'JL TFSA', category: 'JA Saving', bucket: 'TFSA', monthly_amount: 1400, due_day: null, split_rule: 'auto', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: null, linked_registered: null, sort: 111, active: true, notes: null },
+  { id: 'p29', phase: 'phase2', stream_key: 'household', name: 'Travel Saving', category: 'Vacation Saving', bucket: 'Travel Saving', monthly_amount: 400, due_day: null, split_rule: 'auto', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: null, linked_registered: null, sort: 112, active: true, notes: null },
+  { id: 'p30', phase: 'phase2', stream_key: 'household', name: 'Emergency HISA Surge', category: 'Emergency fund', bucket: 'Emergency HISA', monthly_amount: 736.77, due_day: null, split_rule: 'flex_remainder', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: 'f-emerg', linked_registered: null, sort: 113, active: true, notes: null },
+  // CCB
+  { id: 'p26', phase: 'all', stream_key: 'ccb', name: 'Noah RESP (CCB)', category: 'AN Saving', bucket: 'Noah RESP', monthly_amount: 334.67, due_day: 20, split_rule: 'monthly', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: null, linked_registered: 'Noah:RESP', sort: 120, active: true, notes: null },
 ]
 
 const LIVE_DEBTS: DebtBalance[] = [
@@ -60,6 +76,8 @@ describe('allocations.generateMonthCycles', () => {
     const c1 = jan.find((c) => c.cycle_key === 'jean_c1')!
     assert.equal(c1.pay_date, '2026-12-31')
     assert.equal(c1.short_label, 'AJ Pay · Dec 31')
+    assert.equal(c1.coverage_label, 'Covers Jan 1–6 bills, living & goals')
+
     const h = jan.filter((c) => c.role === 'goals')
     assert.deepEqual(h.map((x) => x.pay_date), ['2027-01-07', '2027-01-21'])
     assert.equal(h[0].short_label, 'HF Pay · Jan 7')
@@ -80,37 +98,104 @@ describe('allocations.generateMonthCycles', () => {
   })
 })
 
-describe('allocations.computeCycleProposal', () => {
-  it('balances both Jan 2027 living cycles under $2,800 and flexes Emergency Buffer automatically', () => {
+describe('allocations.computeMonthProposals (unified 4-account engine)', () => {
+  it('funds all Jan 2027 bills on time, balances every payday with $0 shortfall, and wipes Marcelle on Dec 31', () => {
     const jan = generateMonthCycles('2027-01', STREAMS)
-    const c1 = computeCycleProposal({ cycle: jan.find((c) => c.cycle_key === 'jean_c1')!, actualIncome: 2800, planItems: PLAN, phase: 'phase1', debts: LIVE_DEBTS })
-    assert.equal(c1.core_subtotal, 2509.53)
-    assert.equal(c1.flex_amount, 290.47)
-    assert.equal(c1.shortfall, 0)
+    const map = computeMonthProposals({ month: '2027-01', cycles: jan, planItems: PLAN, phase: 'phase1', debts: LIVE_DEBTS })
 
-    const c2 = computeCycleProposal({ cycle: jan.find((c) => c.cycle_key === 'jean_c2')!, actualIncome: 2800, planItems: PLAN, phase: 'phase1', debts: LIVE_DEBTS })
-    assert.equal(c2.core_subtotal, 2785.74)
-    assert.equal(c2.flex_amount, 14.26)
-    assert.equal(c2.shortfall, 0)
+    const sumBucket = (bucket: string) =>
+      round2(jan.filter((c) => c.role !== 'ccb').reduce((s, c) => s + (map[c.cycle_key].buckets.find((b) => b.bucket === bucket)?.amount || 0), 0))
 
-    // Lower Jan CPP/EI reset paycheque surfaces shortfall cleanly on Cycle 2
-    const c2Low = computeCycleProposal({ cycle: jan.find((c) => c.cycle_key === 'jean_c2')!, actualIncome: 2769.66, planItems: PLAN, phase: 'phase1', debts: LIVE_DEBTS })
-    assert.equal(c2Low.shortfall, 16.08)
-    assert.equal(c2Low.flex_amount, 0)
-  })
+    assert.equal(sumBucket('Bills Hub'), 2922.27)
+    assert.equal(sumBucket('Food Account'), 1200)
+    assert.equal(sumBucket('Car Account'), 400)
+    assert.equal(sumBucket('Paycheque Hub'), 773)
+    assert.equal(sumBucket('Emergency HISA'), 400)
+    assert.equal(sumBucket('RBC Loan'), 282)
+    assert.equal(sumBucket('JH Margin'), 3536.77)
 
-  it('spills mid-paycheque snowball overflow from Marcelle computer to Land Jacqueville on Jan 7', () => {
-    const jan = generateMonthCycles('2027-01', STREAMS)
-    const h1 = jan.find((c) => c.cycle_key === 'henriette_1')!
-    const prop = computeCycleProposal({ cycle: h1, actualIncome: 1957.02, planItems: PLAN, phase: 'phase1', debts: LIVE_DEBTS })
-    const rbc = prop.transfers.find((t) => t.debt_name === 'HF RBC Loan - Dad support')!
-    const marcelle = prop.transfers.find((t) => t.debt_name === 'JH Margin - Marcelle computer')!
-    const land = prop.transfers.find((t) => t.debt_name?.includes('Land purchase'))!
-    assert.equal(rbc.amount, 141)
+    // Zero shortfalls across all 5 Jan events
+    for (const c of jan) {
+      assert.equal(map[c.cycle_key].shortfall, 0, `${c.short_label} should have $0 shortfall`)
+    }
+
+    // Dec 31 (AJ Pay) wipes out Marcelle computer right away!
+    const dec31 = map['jean_c1']
+    const marcelle = dec31.transfers.find((t) => t.debt_name === 'JH Margin - Marcelle computer')!
     assert.equal(marcelle.amount, 442.76)
     assert.equal(marcelle.wipes_out_debt, true)
-    assert.equal(land.amount, 1373.26)
-    assert.equal(land.wipes_out_debt, false)
+    assert.equal(dec31.buckets.find((b) => b.bucket === 'Paycheque Hub')?.is_keep_in_hub, true)
+
+    // Every dated bill is assigned on or before its due day
+    for (const c of jan.filter((x) => x.role !== 'ccb')) {
+      for (const t of map[c.cycle_key].transfers) {
+        if (!t.due_day) continue
+        const dueISO = `2027-01-${String(t.due_day).padStart(2, '0')}`
+        assert.ok(c.pay_date <= dueISO, `${t.name} (due ${dueISO}) funded late on ${c.pay_date}`)
+      }
+    }
+  })
+
+  it('handles April 3-paycheque bonus month and May 2027 cleanly in both Phase 1 and Phase 2', () => {
+    for (const ym of ['2027-04', '2027-05']) {
+      const cycs = generateMonthCycles(ym, STREAMS)
+      for (const phase of ['phase1', 'phase2'] as const) {
+        const map = computeMonthProposals({ month: ym, cycles: cycs, planItems: PLAN, phase, debts: LIVE_DEBTS })
+        for (const c of cycs) {
+          assert.equal(map[c.cycle_key].shortfall, 0, `${ym} ${phase} ${c.short_label} shortfall`)
+        }
+        if (phase === 'phase2') {
+          const tfsaTotal = round2(cycs.filter((c) => c.role !== 'ccb').reduce((s, c) => s + (map[c.cycle_key].buckets.find((b) => b.bucket === 'TFSA')?.amount || 0), 0))
+          assert.equal(tfsaTotal, 2800)
+        }
+      }
+    }
+  })
+})
+
+describe('allocations.applyBucketAdjustments (Leftover Top Up Less vs Roll Over)', () => {
+  it('routes Top up less savings straight into Debt Snowball and preserves Roll over balance', () => {
+    const jan = generateMonthCycles('2027-01', STREAMS)
+    const base = computeMonthProposals({ month: '2027-01', cycles: jan, planItems: PLAN, phase: 'phase1', debts: LIVE_DEBTS })['jean_c1']
+    const baseFood = base.buckets.find((b) => b.bucket === 'Food Account')!.amount
+    const baseSweep = base.buckets.find((b) => b.is_sweep)!.amount
+
+    // Top up less with $100 leftover in Food Account -> Food drops $100, Debt Snowball rises $100!
+    const topped = applyBucketAdjustments({
+      proposal: base,
+      leftovers: { 'Food Account': { amount: 100, mode: 'top_up' } },
+      planItems: PLAN,
+      phase: 'phase1',
+      debts: LIVE_DEBTS,
+    })
+    assert.equal(topped.buckets.find((b) => b.bucket === 'Food Account')!.amount, round2(baseFood - 100))
+    assert.equal(topped.buckets.find((b) => b.bucket === 'Food Account')!.saved_to_goal, 100)
+    assert.equal(topped.buckets.find((b) => b.is_sweep)!.amount, round2(baseSweep + 100))
+    assert.equal(topped.buckets.find((b) => b.is_sweep)!.sweep_delta, 100)
+
+    // Roll over with $100 leftover in Car Account -> transfer unchanged, available_in_account = transfer + 100
+    const baseCar = base.buckets.find((b) => b.bucket === 'Car Account')!.amount
+    const rolled = applyBucketAdjustments({
+      proposal: base,
+      leftovers: { 'Car Account': { amount: 100, mode: 'roll_over' } },
+      planItems: PLAN,
+      phase: 'phase1',
+      debts: LIVE_DEBTS,
+    })
+    assert.equal(rolled.buckets.find((b) => b.bucket === 'Car Account')!.amount, baseCar)
+    assert.equal(rolled.buckets.find((b) => b.bucket === 'Car Account')!.available_in_account, round2(baseCar + 100))
+    assert.equal(rolled.buckets.find((b) => b.is_sweep)!.amount, baseSweep)
+
+    // Manual override topping up MORE (+$80 to Food Account) trims Debt Snowball by $80
+    const boostedFood = applyBucketAdjustments({
+      proposal: base,
+      manualOverrides: { 'Food Account': round2(baseFood + 80) },
+      planItems: PLAN,
+      phase: 'phase1',
+      debts: LIVE_DEBTS,
+    })
+    assert.equal(boostedFood.buckets.find((b) => b.bucket === 'Food Account')!.amount, round2(baseFood + 80))
+    assert.equal(boostedFood.buckets.find((b) => b.is_sweep)!.amount, round2(baseSweep - 80))
   })
 })
 
