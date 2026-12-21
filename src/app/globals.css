@@ -372,6 +372,20 @@
   .voice-viz > span, .voice-body.is-thinking .voice-viz > span, .voice-body.is-speaking .voice-viz > span { animation: none; }
 }
 
+/* Hide all visible scrollbars globally while preserving smooth touch/trackpad scrolling */
+html, body, * {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+html::-webkit-scrollbar,
+body::-webkit-scrollbar,
+*::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+  background: transparent;
+}
+
 html {
   height: 100%;
 }
@@ -531,7 +545,7 @@ header.top {
    the crisp card / goal-pill right edge, so its curve reads as slightly inset — a
    small outward nudge sits its body on that edge line. (The left bell neighbours the
    soft net-worth number, so it already reads flush and needs no nudge.) */
-header.top > :last-child { margin-right: 3px; } /* web: pull in to the card edge; mobile overrides below */
+header.top > :last-child { margin-right: 0; }
 
 /* Full-bleed content (JourneyCard): keep edge elements (goal pill, range chips)
    flush with the outer edge of the cards below — no horizontal inset. */
@@ -1079,6 +1093,126 @@ header.top h1 {
 .vision-chk.on {
   background: #10b981;
   border-color: #10b981;
+  transform: scale(1.06);
+}
+
+.vision-row--checked {
+  background: rgba(16, 185, 129, 0.09);
+}
+@media (prefers-color-scheme: dark) {
+  .vision-row--checked {
+    background: rgba(16, 185, 129, 0.11);
+  }
+}
+
+.vision-tap-card {
+  cursor: pointer;
+  text-align: left;
+  width: 100%;
+  font: inherit;
+  color: inherit;
+  transition: transform 0.16s cubic-bezier(.22, .9, .3, 1), background 0.18s ease;
+}
+.vision-tap-card:active {
+  transform: scale(0.988);
+}
+
+/* Floating Option B Moment Banner — quiet encouragement & milestone celebrations */
+.vision-moment-wrap {
+  position: fixed;
+  top: calc(14px + env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(440px, calc(100vw - 24px));
+  z-index: 140;
+  pointer-events: none;
+}
+.vision-moment {
+  pointer-events: auto;
+  border: none;
+  border-radius: 26px;
+  padding: 15px 16px;
+  cursor: pointer;
+  background: rgba(248, 249, 252, 0.82);
+  -webkit-backdrop-filter: blur(48px) saturate(180%);
+  backdrop-filter: blur(48px) saturate(180%);
+  box-shadow:
+    0 20px 44px -16px rgba(15, 23, 42, 0.22),
+    inset 0 1px 1px rgba(255, 255, 255, 0.94),
+    inset 0 -1px 1px rgba(255, 255, 255, 0.30);
+  animation: momentEnter 0.36s cubic-bezier(.22, .9, .3, 1) forwards;
+}
+.vision-moment--celebrate {
+  background:
+    radial-gradient(120% 140% at 0% 0%, rgba(16, 185, 129, 0.20), transparent 62%),
+    rgba(248, 249, 252, 0.88);
+  box-shadow:
+    0 24px 52px -16px rgba(5, 150, 105, 0.24),
+    0 12px 28px -12px rgba(15, 23, 42, 0.16),
+    inset 0 1px 1px rgba(255, 255, 255, 0.96);
+  animation: momentEnter 0.4s cubic-bezier(.22, .9, .3, 1) forwards, momentGlow 2.4s ease-in-out infinite;
+}
+.vision-moment--leaving {
+  animation: momentLeave 0.65s cubic-bezier(.4, 0, .2, 1) forwards !important;
+}
+.vision-moment-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(16, 185, 129, 0.16);
+  color: #059669;
+  margin-top: 1px;
+}
+.vision-moment-icon.is-celebrate {
+  background: #059669;
+  color: #ffffff;
+  box-shadow: 0 8px 18px -6px rgba(5, 150, 105, 0.55);
+}
+@media (prefers-color-scheme: dark) {
+  .vision-moment {
+    background: rgba(34, 37, 46, 0.84);
+    box-shadow:
+      0 22px 48px -16px rgba(0, 0, 0, 0.60),
+      inset 0 1px 1px rgba(255, 255, 255, 0.24);
+  }
+  .vision-moment--celebrate {
+    background:
+      radial-gradient(120% 140% at 0% 0%, rgba(110, 231, 183, 0.20), transparent 62%),
+      rgba(34, 37, 46, 0.88);
+    box-shadow:
+      0 26px 56px -16px rgba(16, 185, 129, 0.28),
+      0 14px 32px -12px rgba(0, 0, 0, 0.58),
+      inset 0 1px 1px rgba(255, 255, 255, 0.28);
+  }
+  .vision-moment-icon {
+    background: rgba(110, 231, 183, 0.16);
+    color: #6ee7b7;
+  }
+  .vision-moment-icon.is-celebrate {
+    background: #10b981;
+    color: #062116;
+  }
+}
+@keyframes momentEnter {
+  from { opacity: 0; transform: translateY(-14px) scale(0.96); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes momentLeave {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to   { opacity: 0; transform: translateY(-10px) scale(0.97); }
+}
+@keyframes momentGlow {
+  0%, 100% { filter: brightness(1); }
+  50%      { filter: brightness(1.03); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vision-tap-card, .vision-chk.on { transition: none; }
+  .vision-moment, .vision-moment--celebrate, .vision-moment--leaving { animation: none; }
+  .vision-moment--leaving { opacity: 0; }
 }
 
 .vision-input {
@@ -1241,8 +1375,9 @@ header.top h1 {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  width: 40px;
   height: 40px;
-  padding: 0 10px;
+  padding: 0;
   border-radius: 999px;
   color: var(--text-primary);
   background: rgba(255, 255, 255, 0.40);
@@ -2210,12 +2345,15 @@ input[type="date"]::-webkit-datetime-edit {
     padding-right: 0;
   }
 
-  /* Mobile needs a larger outward nudge to sit the gear on the card edge */
-  header.top > :last-child { margin-right: -7px; }
-  /* Dashboard's header is wider — NotificationBell + the section carousel's own
-     glass slot + HeaderNav — so the same outward nudge that's right on Home/
-     Transactions pushes the gear here past the edge. Pull it back in instead. */
-  header.top.dash-header > :last-child { margin-right: 1px; }
+  /* Flex space-between keeps Bell flush left and Settings flush right once .page-pill hides */
+  header.top:not(.dash-header) {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  header.top > :last-child { margin-right: 0; }
+  /* Dashboard's header keeps its own 3-column layout with the centered carousel */
+  header.top.dash-header > :last-child { margin-right: 0; }
 
   header.top .brand {
     font-size: var(--fs-md);
@@ -2228,8 +2366,9 @@ input[type="date"]::-webkit-datetime-edit {
   /* Tighter, smaller nav buttons so the row fits without wrapping */
   /* 11px keeps the icon-only pill a perfect 40×40 circle (11 + 18 icon + 11) */
   .icon-pill {
+    width: 40px;
     height: 40px;
-    padding: 0 11px;
+    padding: 0;
   }
 
   .icon-pill svg {

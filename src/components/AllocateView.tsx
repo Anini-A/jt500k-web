@@ -4,11 +4,11 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Pencil, Plus, Trash2 } from 'lucide-react'
 import { getJSON, cachedValue } from '@/lib/fresh'
-import { today } from '@/lib/date'
+import { hapticSelect, hapticSuccess, hapticTap } from '@/lib/haptics'
+import { buildAllocationMoment, emitMoment } from '@/lib/moments'
 import { useConfirm, useToast } from './Feedback'
 import { useLockScroll } from '@/lib/lockScroll'
 import {
-  HISTORY_CUTOVER_DATE,
   addMonthsYM,
   computeCycleProposal,
   monthLongLabel,
@@ -29,6 +29,8 @@ const money = (n: number) =>
     minimumFractionDigits: Number.isInteger(n) ? 0 : 2,
     maximumFractionDigits: 2,
   })
+
+type StreamTab = 'jean_living' | 'henriette_goals' | 'ccb'
 
 interface AllocResponse {
   today: string
@@ -55,9 +57,9 @@ export default function AllocateView() {
   const [bucketOverrides, setBucketOverrides] = useState<Record<string, string>>({})
   const [editingFunded, setEditingFunded] = useState(false)
   const [planSheetOpen, setPlanSheetOpen] = useState(false)
+  const [planTab, setPlanTab] = useState<StreamTab>('jean_living')
   const [editingItem, setEditingItem] = useState<Partial<AllocationPlanItem> | 'new' | null>(null)
   const [busy, setBusy] = useState(false)
-  const [isDecCloseout, setIsDecCloseout] = useState(false)
   const { confirm, confirmNode } = useConfirm()
   const { toast, toastNode } = useToast()
   useLockScroll(planSheetOpen)
@@ -75,7 +77,6 @@ export default function AllocateView() {
   }, [month])
 
   useEffect(() => {
-    setIsDecCloseout(today() <= HISTORY_CUTOVER_DATE)
     load(month)
   }, [month]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -138,12 +139,14 @@ export default function AllocateView() {
   const switchMonth = (delta: number) => {
     const next = addMonthsYM(month, delta)
     if (next < '2027-01') return
+    hapticSelect()
     setSelectedKey('')
     setMonth(next)
   }
 
   const toggleCheck = (bucket: string) => {
     if (isFundedLocked) return
+    hapticTap()
     setCheckedBuckets((prev) => {
       const next = new Set(prev)
       if (next.has(bucket)) next.delete(bucket)
@@ -191,7 +194,12 @@ export default function AllocateView() {
         }),
       })
       if (!res.ok) { toast((await res.json().catch(() => ({}))).error || 'Could not save.'); return }
-      toast(`${activeCycleView.cycle.short_label} allocated.`)
+      hapticSuccess()
+      emitMoment(buildAllocationMoment({
+        cycle: activeCycleView.cycle,
+        transfers,
+        phase2Ready: proposal.phase2_ready,
+      }))
       setEditingFunded(false)
       await load(month)
       window.dispatchEvent(new CustomEvent('allocation-updated'))
@@ -234,7 +242,14 @@ export default function AllocateView() {
         body: JSON.stringify({ action: 'set_phase', phase }),
       })
       if (!res.ok) { toast('Could not update phase.'); return }
-      toast(phase === 'phase2' ? 'Switched HF Pay to wealth & TFSAs.' : 'Switched HF Pay to debt paydown.')
+      hapticSuccess()
+      emitMoment({
+        kind: 'encourage',
+        title: phase === 'phase2' ? 'HF Pay shifted to wealth' : 'HF Pay shifted to debt',
+        body: phase === 'phase2'
+          ? 'TFSAs, Travel & Emergency HISA are now active on future HF paydays.'
+          : '100% of HF Pay is aimed at knocking out remaining debt first.',
+      })
       await load(month)
       window.dispatchEvent(new CustomEvent('allocation-updated'))
     } finally {
@@ -251,6 +266,7 @@ export default function AllocateView() {
         body: JSON.stringify({ action: 'upsert_item', item }),
       })
       if (!res.ok) { toast((await res.json().catch(() => ({}))).error || 'Could not save line.'); return }
+      hapticSuccess()
       setEditingItem(null)
       await load(month)
       window.dispatchEvent(new CustomEvent('allocation-updated'))
@@ -277,6 +293,14 @@ export default function AllocateView() {
     })
   }
 
+  const openPlanSheet = () => {
+    hapticTap()
+    const key = activeCycleView?.cycle.stream_key
+    setPlanTab(key === 'henriette_goals' || key === 'ccb' ? key : 'jean_living')
+    setEditingItem(null)
+    setPlanSheetOpen(true)
+  }
+
   if (loading && !data) {
     return (
       <div className="vision-card" style={{ gap: 10 }}>
@@ -291,6 +315,32 @@ export default function AllocateView() {
   const subtitle = activeCycleView.cycle.role === 'goals' && data.phase === 'phase2'
     ? 'TFSAs, Travel & Emergency HISA'
     : activeCycleView.cycle.coverage_label
+
+  const ajItems = data.planItems.filter((p) => p.stream_key === 'jean_living')
+  const ccbItems = data.planItems.filter((p) => p.stream_key === 'ccb')
+  const hfDebtItems = data.planItems.filter((p) => p.stream_key === 'henriette_goals' && (p.phase === 'phase1' || p.phase === 'all'))
+  const hfWealthItems = data.planItems.filter((p) => p.stream_key === 'henriette_goals' && p.phase === 'phase2')
+
+  const renderPlanRow = (it: AllocationPlanItem) => (
+    <div key={it.id} className="vision-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+      <div style={{ minWidth: 0 }}>
+        <div style={{ fontSize: 'var(--fs-sm)', fontWeight: 600 }}>{it.name}</div>
+        <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>
+          {it.bucket}{it.due_day ? ` · Day ${it.due_day}` : ''}{it.split_rule === 'flex_remainder' ? ' · auto remainder' : ''}
+        </div>
+      </div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+        <b style={{ fontSize: 'var(--fs-sm)' }}>{money(it.monthly_amount)}</b>
+        <button
+          onClick={() => setEditingItem(it)}
+          aria-label={`Edit ${it.name}`}
+          style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: 4 }}
+        >
+          <Pencil size={13} />
+        </button>
+      </div>
+    </div>
+  )
 
   return (
     <div style={{ display: 'grid', gap: 16 }}>
@@ -321,7 +371,7 @@ export default function AllocateView() {
           </button>
         </div>
 
-        <button className="vision-pill" onClick={() => setPlanSheetOpen(true)} style={{ fontSize: 'var(--fs-xs)', padding: '7px 14px' }}>
+        <button className="vision-pill" onClick={openPlanSheet} style={{ fontSize: 'var(--fs-xs)', padding: '7px 14px' }}>
           Edit Plan
         </button>
       </div>
@@ -334,7 +384,7 @@ export default function AllocateView() {
           return (
             <button
               key={cv.cycle.cycle_key}
-              onClick={() => setSelectedKey(cv.cycle.cycle_key)}
+              onClick={() => { hapticSelect(); setSelectedKey(cv.cycle.cycle_key) }}
               className={`vision-pill ${active ? 'active' : ''}`}
               style={{ flexShrink: 0, fontSize: 'var(--fs-xs)', padding: '9px 15px' }}
             >
@@ -402,6 +452,15 @@ export default function AllocateView() {
           </button>
         )}
 
+        {!isFundedLocked && proposal.buckets.length > 0 && (
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0 4px', fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>
+            <span>Transfers</span>
+            <span style={{ fontWeight: 600, color: allChecked ? 'var(--accent)' : 'var(--text-muted)' }}>
+              {checkedBuckets.size} of {proposal.buckets.length} checked
+            </span>
+          </div>
+        )}
+
         {/* Transfer Bucket Rows (expand inline — zero page jumps!) */}
         <div style={{ display: 'grid', gap: 8 }}>
           {proposal.buckets.map((b) => {
@@ -410,7 +469,7 @@ export default function AllocateView() {
             const valStr = bucketOverrides[b.bucket] !== undefined ? bucketOverrides[b.bucket] : String(b.amount)
 
             return (
-              <div key={b.bucket} className="vision-row" style={{ display: 'grid', gap: open ? 10 : 0 }}>
+              <div key={b.bucket} className={`vision-row${checked ? ' vision-row--checked' : ''}`} style={{ display: 'grid', gap: open ? 10 : 0 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
                   <button
                     type="button"
@@ -528,35 +587,25 @@ export default function AllocateView() {
         )}
       </div>
 
-      {/* Subtle Dec 2026 close-out bridge (auto-hidden Jan 1, 2027) */}
-      {isDecCloseout && (
-        <div style={{ display: 'flex', justifyContent: 'center' }}>
-          <button
-            className="vision-pill"
-            onClick={() => window.dispatchEvent(new CustomEvent('open-add-transaction'))}
-            style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}
-          >
-            <Plus size={13} /> Log final Dec 2026 item
-          </button>
-        </div>
-      )}
-
-      {/* In-Place Plan Sheet */}
+      {/* In-Place 2027 Plan Sheet (strict per-stream tabs) */}
       {planSheetOpen && createPortal(
         <div className="modal-backdrop" onClick={() => { setPlanSheetOpen(false); setEditingItem(null) }}>
           <div className="modal-card glass modal-tall" style={{ width: 'min(540px, 100%)' }} onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+            <div style={{ flexShrink: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
               <h2 style={{ margin: 0, fontSize: 'var(--fs-title)', fontWeight: 700 }}>2027 Plan</h2>
               <button className="modal-x" onClick={() => { setPlanSheetOpen(false); setEditingItem(null) }}>Done</button>
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
+            <div style={{ flexShrink: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
               <div className="liquid-seg">
-                <button className={data.phase === 'phase1' ? 'active' : ''} disabled={busy} onClick={() => handleSetPhase('phase1')}>
-                  HF Pay → Debt
+                <button className={planTab === 'jean_living' ? 'active' : ''} onClick={() => { hapticSelect(); setPlanTab('jean_living'); setEditingItem(null) }}>
+                  AJ Pay
                 </button>
-                <button className={data.phase === 'phase2' ? 'active' : ''} disabled={busy} onClick={() => handleSetPhase('phase2')}>
-                  HF Pay → Wealth
+                <button className={planTab === 'henriette_goals' ? 'active' : ''} onClick={() => { hapticSelect(); setPlanTab('henriette_goals'); setEditingItem(null) }}>
+                  HF Pay
+                </button>
+                <button className={planTab === 'ccb' ? 'active' : ''} onClick={() => { hapticSelect(); setPlanTab('ccb'); setEditingItem(null) }}>
+                  CCB
                 </button>
               </div>
               <button className="vision-pill" onClick={() => setEditingItem('new')} style={{ fontSize: 'var(--fs-xs)' }}>
@@ -564,10 +613,12 @@ export default function AllocateView() {
               </button>
             </div>
 
-            <div style={{ flex: 1, overflowY: 'auto', display: 'grid', gap: 8, paddingBottom: 8 }}>
+            <div style={{ flex: 1, overflowY: 'auto', display: 'grid', gap: 10, paddingBottom: 8, alignContent: 'start' }}>
               {editingItem && (
                 <InlinePlanForm
                   item={editingItem === 'new' ? undefined : editingItem}
+                  defaultStream={planTab}
+                  defaultPhase={planTab === 'henriette_goals' ? data.phase : 'all'}
                   funds={data.funds}
                   debts={data.debts}
                   busy={busy}
@@ -577,28 +628,74 @@ export default function AllocateView() {
                 />
               )}
 
-              {data.planItems
-                .filter((p) => p.phase === 'all' || p.phase === data.phase)
-                .map((it) => (
-                  <div key={it.id} className="vision-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontSize: 'var(--fs-sm)', fontWeight: 600 }}>{it.name}</div>
-                      <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>
-                        {it.bucket}{it.due_day ? ` · Day ${it.due_day}` : ''}{it.split_rule === 'flex_remainder' ? ' · auto remainder' : ''}
-                      </div>
+              {planTab === 'jean_living' && (
+                <>
+                  <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', padding: '0 4px', lineHeight: 1.45 }}>
+                    Covers household bills, groceries, car &amp; family living (~$2,800 × 2/mo). Emergency Buffer auto-adjusts to actual pay.
+                  </div>
+                  <div style={{ display: 'grid', gap: 8 }}>
+                    {ajItems.map(renderPlanRow)}
+                  </div>
+                </>
+              )}
+
+              {planTab === 'ccb' && (
+                <>
+                  <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', padding: '0 4px', lineHeight: 1.45 }}>
+                    Monthly Canada Child Benefit on the 20th — goes straight to Noah’s RESP.
+                  </div>
+                  <div style={{ display: 'grid', gap: 8 }}>
+                    {ccbItems.map(renderPlanRow)}
+                  </div>
+                </>
+              )}
+
+              {planTab === 'henriette_goals' && (
+                <div style={{ display: 'grid', gap: 14 }}>
+                  {/* Section 1: Active Debt Payoff */}
+                  <div className="vision-card" style={{ padding: 14, gap: 8 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <span style={{ fontSize: 'var(--fs-sm)', fontWeight: 700 }}>Now · Paying Off Debt</span>
+                      {data.phase === 'phase1' ? (
+                        <span className="liquid-badge income">Active</span>
+                      ) : (
+                        <button className="vision-pill" disabled={busy} onClick={() => handleSetPhase('phase1')} style={{ fontSize: 'var(--fs-xs)', padding: '5px 12px' }}>
+                          Use Debt Plan
+                        </button>
+                      )}
                     </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-                      <b style={{ fontSize: 'var(--fs-sm)' }}>{money(it.monthly_amount)}</b>
-                      <button
-                        onClick={() => setEditingItem(it)}
-                        aria-label={`Edit ${it.name}`}
-                        style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: 4 }}
-                      >
-                        <Pencil size={13} />
-                      </button>
+                    <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', lineHeight: 1.4 }}>
+                      100% of HF Pay knocks out smallest balances first until all non-mortgage debt hits $0.
+                    </div>
+                    <div style={{ display: 'grid', gap: 8 }}>
+                      {hfDebtItems.map(renderPlanRow)}
                     </div>
                   </div>
-                ))}
+
+                  {/* Section 2: After Debt Is $0 */}
+                  <div className="vision-card" style={{ padding: 14, gap: 8 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <span style={{ fontSize: 'var(--fs-sm)', fontWeight: 700 }}>After Debt Is $0 · TFSAs &amp; Savings</span>
+                      {data.phase === 'phase2' ? (
+                        <span className="liquid-badge income">Active</span>
+                      ) : (
+                        <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', fontWeight: 600 }}>Est. May 2027</span>
+                      )}
+                    </div>
+                    <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', lineHeight: 1.4 }}>
+                      Once debt is $0, HF Pay shifts automatically into TFSAs, Travel &amp; Emergency HISA.
+                    </div>
+                    <div style={{ display: 'grid', gap: 8 }}>
+                      {hfWealthItems.map(renderPlanRow)}
+                    </div>
+                    {data.phase === 'phase1' && (
+                      <button className="vision-pill" disabled={busy} onClick={() => handleSetPhase('phase2')} style={{ justifySelf: 'start', fontSize: 'var(--fs-xs)', marginTop: 2 }}>
+                        Switch to After-Debt Plan
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>,
@@ -610,6 +707,8 @@ export default function AllocateView() {
 
 function InlinePlanForm({
   item,
+  defaultStream,
+  defaultPhase,
   funds,
   debts,
   busy,
@@ -618,6 +717,8 @@ function InlinePlanForm({
   onCancel,
 }: {
   item?: Partial<AllocationPlanItem>
+  defaultStream: StreamTab
+  defaultPhase: 'all' | 'phase1' | 'phase2'
   funds: { id: string; name: string }[]
   debts: DebtBalance[]
   busy: boolean
@@ -630,8 +731,8 @@ function InlinePlanForm({
   const [bucket, setBucket] = useState(item?.bucket ?? 'Joint Chequing')
   const [monthly, setMonthly] = useState(item?.monthly_amount != null ? String(item.monthly_amount) : '')
   const [dueDay, setDueDay] = useState(item?.due_day != null ? String(item.due_day) : '')
-  const [streamKey, setStreamKey] = useState(item?.stream_key ?? 'jean_living')
-  const [phase, setPhase] = useState<'all' | 'phase1' | 'phase2'>(item?.phase ?? 'all')
+  const [streamKey, setStreamKey] = useState(item?.stream_key ?? defaultStream)
+  const [phase, setPhase] = useState<'all' | 'phase1' | 'phase2'>(item?.phase ?? defaultPhase)
   const [splitRule, setSplitRule] = useState<string>(item?.split_rule ?? 'auto')
   const [fundId, setFundId] = useState(item?.linked_fund_id ?? '')
   const [debtName, setDebtName] = useState(item?.linked_debt_name ?? '')
@@ -651,14 +752,22 @@ function InlinePlanForm({
           <option value="henriette_goals">HF Pay</option>
           <option value="ccb">CCB</option>
         </select>
-        <select className="vision-input" value={splitRule} onChange={(e) => setSplitRule(e.target.value)}>
-          <option value="auto">Auto by due day</option>
-          <option value="50_50">50 / 50</option>
-          <option value="custom_c1">Weighted</option>
-          <option value="flex_remainder">Auto remainder</option>
-          <option value="debt_snowball">Debt snowball</option>
-          <option value="monthly">Monthly</option>
-        </select>
+        {streamKey === 'henriette_goals' ? (
+          <select className="vision-input" value={phase} onChange={(e) => setPhase(e.target.value as 'all' | 'phase1' | 'phase2')}>
+            <option value="phase1">While paying off debt</option>
+            <option value="phase2">After debt is $0</option>
+            <option value="all">Always</option>
+          </select>
+        ) : (
+          <select className="vision-input" value={splitRule} onChange={(e) => setSplitRule(e.target.value)}>
+            <option value="auto">Auto by due day</option>
+            <option value="50_50">50 / 50</option>
+            <option value="custom_c1">Weighted</option>
+            <option value="flex_remainder">Auto remainder</option>
+            <option value="debt_snowball">Debt snowball</option>
+            <option value="monthly">Monthly</option>
+          </select>
+        )}
         <select className="vision-input" value={fundId} onChange={(e) => setFundId(e.target.value)}>
           <option value="">No reserve link</option>
           {funds.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
@@ -681,7 +790,7 @@ function InlinePlanForm({
             monthly_amount: parseFloat(monthly) || 0,
             due_day: dueDay ? Number(dueDay) : null,
             stream_key: streamKey,
-            phase,
+            phase: streamKey === 'henriette_goals' ? phase : 'all',
             split_rule: splitRule as any,
             linked_fund_id: fundId || null,
             linked_debt_name: debtName || null,

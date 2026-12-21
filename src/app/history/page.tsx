@@ -1,15 +1,16 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ChevronDown, Pencil, Plus, Search, Trash2 } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { ChevronRight, Pencil, Search, Trash2 } from 'lucide-react'
 import HeaderNav from '@/components/HeaderNav'
 import PagePill from '@/components/PagePill'
 import NotificationBell from '@/components/NotificationCenter'
 import EditTransactionModal from '@/components/EditTransactionModal'
 import { useConfirm, useToast } from '@/components/Feedback'
 import { getJSON, cachedValue } from '@/lib/fresh'
-import { today } from '@/lib/date'
-import { HISTORY_CUTOVER_DATE } from '@/lib/allocations'
+import { useLockScroll } from '@/lib/lockScroll'
+import { hapticTap } from '@/lib/haptics'
 
 interface Txn {
   id: string
@@ -36,13 +37,15 @@ export default function HistoryPage() {
   const [txns, setTxns] = useState<Txn[]>(() => cachedValue<Txn[]>('/api/data') ?? [])
   const [nwHist, setNwHist] = useState<NwSnap[]>([])
   const [loading, setLoading] = useState(true)
-  const [openYear, setOpenYear] = useState<string | null>(null)
+  const [selectedYearSheet, setSelectedYearSheet] = useState<string | null>(null)
   const [q, setQ] = useState('')
   const [yearFilter, setYearFilter] = useState<'all' | '2026' | '2025' | '2024'>('all')
+  const [showAllResults, setShowAllResults] = useState(false)
   const [editTx, setEditTx] = useState<Txn | null>(null)
-  const [isDecCloseout, setIsDecCloseout] = useState(false)
+  const searchRef = useRef<HTMLInputElement>(null)
   const { confirm, confirmNode } = useConfirm()
   const { toast, toastNode } = useToast()
+  useLockScroll(!!selectedYearSheet)
 
   const load = useCallback(async () => {
     const [d, nw] = await Promise.all([
@@ -55,7 +58,6 @@ export default function HistoryPage() {
   }, [])
 
   useEffect(() => {
-    setIsDecCloseout(today() <= HISTORY_CUTOVER_DATE)
     load()
     window.addEventListener('transaction-added', load)
     return () => window.removeEventListener('transaction-added', load)
@@ -87,9 +89,22 @@ export default function HistoryPage() {
         .map(([name, total]) => ({ name, avg: Math.round(total / divisor) }))
         .sort((a, b) => b.avg - a.avg)
         .slice(0, 8)
-      return { year: y, label: y === '2024' ? 'Aug – Dec' : 'Saved + Debt paid', income, living, savedAndDebt: saved + debt, nwDelta, topCats }
+      return {
+        year: y,
+        tag: y === '2024' ? 'Aug – Dec' : 'Full year',
+        income,
+        living,
+        savedAndDebt: saved + debt,
+        nwDelta,
+        topCats,
+      }
     }).filter((r) => r.income > 0 || r.living > 0 || r.savedAndDebt > 0)
   }, [txns, nwHist])
+
+  const activeYearRow = useMemo(
+    () => annualRows.find((r) => r.year === selectedYearSheet) ?? null,
+    [annualRows, selectedYearSheet],
+  )
 
   const filtered = useMemo(() => {
     const term = q.trim().toLowerCase()
@@ -98,6 +113,20 @@ export default function HistoryPage() {
       .filter((t) => !term || `${t.description || ''} ${t.category || ''}`.toLowerCase().includes(term))
       .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))
   }, [txns, q, yearFilter])
+
+  const isSearching = q.trim().length > 0
+  const displayLimit = isSearching || showAllResults ? 60 : 5
+  const shownEntries = filtered.slice(0, displayLimit)
+
+  const jumpToYearSearch = (y: string) => {
+    setSelectedYearSheet(null)
+    if (y === '2026' || y === '2025' || y === '2024') setYearFilter(y)
+    setShowAllResults(true)
+    setTimeout(() => {
+      searchRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      searchRef.current?.focus({ preventScroll: true })
+    }, 120)
+  }
 
   const deleteTxn = (t: Txn) => {
     confirm({
@@ -122,85 +151,52 @@ export default function HistoryPage() {
           <HeaderNav current="history" />
         </header>
 
-        <div style={{ display: 'grid', gap: 16 }}>
-          {/* 1. Annual Summary Platter (NO "11 full mos / 12 mos" toggle!) */}
-          <div className="vision-card" style={{ gap: 12 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: 'var(--fs-xs)', fontWeight: 600, color: 'var(--text-muted)' }}>Annual Summary</span>
-              <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>2024 – 2026</span>
-            </div>
-
-            {loading ? (
+        <div style={{ display: 'grid', gap: 12 }}>
+          {/* 1. Compact Per-Year Tap-In Summary Cards */}
+          {loading ? (
+            <div className="vision-card" style={{ padding: '15px 18px' }}>
               <div className="skel skel-row" />
-            ) : (
-              <div style={{ display: 'grid', gap: 8 }}>
-                {annualRows.map((r) => {
-                  const open = openYear === r.year
-                  return (
-                    <div key={r.year} className="vision-row" style={{ display: 'grid', gap: open ? 10 : 0 }}>
-                      <button
-                        type="button"
-                        onClick={() => setOpenYear(open ? null : r.year)}
-                        style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, background: 'none', border: 'none', padding: 0, font: 'inherit', color: 'inherit', cursor: 'pointer', textAlign: 'left' }}
-                      >
-                        <div>
-                          <div style={{ fontSize: 'var(--fs-md)', fontWeight: 700 }}>{r.year}</div>
-                          <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>{r.label}</div>
-                        </div>
-                        <div style={{ textAlign: 'right', display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <div>
-                            <div style={{ fontSize: 'var(--fs-sm)', fontWeight: 700, color: 'var(--accent)' }}>
-                              {r.nwDelta != null ? `${r.nwDelta >= 0 ? '+' : '−'}${money0(Math.abs(r.nwDelta))}` : money0(r.savedAndDebt)}
-                            </div>
-                            <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>Net worth Δ</div>
-                          </div>
-                          <ChevronDown size={14} style={{ color: 'var(--text-muted)', transform: open ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }} />
-                        </div>
-                      </button>
-
-                      {open && (
-                        <div style={{ paddingTop: 10, borderTop: '1px solid var(--border)', display: 'grid', gap: 8 }}>
-                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8, textAlign: 'center' }}>
-                            <div><div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>Income</div><b style={{ fontSize: 'var(--fs-sm)' }}>{money0(r.income)}</b></div>
-                            <div><div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>Saved + Debt</div><b style={{ fontSize: 'var(--fs-sm)', color: 'var(--accent)' }}>{money0(r.savedAndDebt)}</b></div>
-                            <div><div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>Living</div><b style={{ fontSize: 'var(--fs-sm)' }}>{money0(r.living)}</b></div>
-                          </div>
-                          <div style={{ fontSize: 'var(--fs-xs)', fontWeight: 600, color: 'var(--text-muted)', marginTop: 4 }}>Monthly averages</div>
-                          <div style={{ display: 'grid', gap: 4 }}>
-                            {r.topCats.map((c) => (
-                              <div key={c.name} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--fs-xs)', color: 'var(--text-secondary)' }}>
-                                <span>{c.name}</span>
-                                <b style={{ color: 'var(--text-primary)' }}>{money0(c.avg)}/mo</b>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  )
-                })}
-              </div>
-            )}
-          </div>
+            </div>
+          ) : (
+            annualRows.map((r) => (
+              <button
+                key={r.year}
+                type="button"
+                className="vision-card vision-tap-card"
+                onClick={() => { hapticTap(); setSelectedYearSheet(r.year) }}
+                style={{ padding: '15px 18px', gap: 6 }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                    <span style={{ fontSize: 'var(--fs-lg)', fontWeight: 700, letterSpacing: '-0.02em' }}>{r.year}</span>
+                    <span style={{ fontSize: 'var(--fs-2xs)', fontWeight: 600, color: 'var(--text-muted)', background: 'var(--kpi-bg)', padding: '2px 8px', borderRadius: 999 }}>
+                      {r.tag}
+                    </span>
+                  </div>
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    <span style={{ fontSize: 'var(--fs-base)', fontWeight: 700, color: 'var(--accent)' }}>
+                      {r.nwDelta != null ? `${r.nwDelta >= 0 ? '+' : '−'}${money0(Math.abs(r.nwDelta))}` : money0(r.savedAndDebt)}
+                    </span>
+                    <ChevronRight size={15} style={{ color: 'var(--text-muted)' }} />
+                  </div>
+                </div>
+                <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>
+                  Saved + Debt {money0(r.savedAndDebt)} · Living {money0(r.living)}
+                </div>
+              </button>
+            ))
+          )}
 
           {/* 2. Search Past Bills & Receipts */}
-          <div className="vision-card" style={{ gap: 12 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <div className="vision-card" style={{ gap: 12, marginTop: 4 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
               <span style={{ fontSize: 'var(--fs-xs)', fontWeight: 600, color: 'var(--text-muted)' }}>Search Past Bills &amp; Receipts</span>
-              {isDecCloseout && (
-                <button
-                  className="vision-pill"
-                  onClick={() => window.dispatchEvent(new CustomEvent('open-add-transaction'))}
-                  style={{ fontSize: 'var(--fs-xs)', padding: '5px 11px' }}
-                >
-                  <Plus size={12} /> Log Dec 2026
-                </button>
-              )}
             </div>
 
             <div style={{ position: 'relative' }}>
               <Search size={15} style={{ position: 'absolute', left: 13, top: 12.5, color: 'var(--text-muted)' }} />
               <input
+                ref={searchRef}
                 className="vision-input"
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
@@ -218,7 +214,7 @@ export default function HistoryPage() {
             </div>
 
             <div style={{ display: 'grid', gap: 8 }}>
-              {filtered.slice(0, 60).map((t) => (
+              {shownEntries.map((t) => (
                 <div key={t.id} className="vision-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
                   <div style={{ minWidth: 0 }}>
                     <div style={{ fontSize: 'var(--fs-sm)', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -241,7 +237,28 @@ export default function HistoryPage() {
                   </div>
                 </div>
               ))}
-              {filtered.length > 60 && (
+
+              {!isSearching && !showAllResults && filtered.length > 5 && (
+                <button
+                  className="vision-pill"
+                  onClick={() => setShowAllResults(true)}
+                  style={{ justifySelf: 'center', fontSize: 'var(--fs-xs)', marginTop: 2 }}
+                >
+                  See all {filtered.length} entries
+                </button>
+              )}
+
+              {!isSearching && showAllResults && filtered.length > 5 && (
+                <button
+                  className="vision-pill"
+                  onClick={() => setShowAllResults(false)}
+                  style={{ justifySelf: 'center', fontSize: 'var(--fs-xs)', marginTop: 2 }}
+                >
+                  Show fewer
+                </button>
+              )}
+
+              {(isSearching || showAllResults) && filtered.length > 60 && (
                 <div style={{ textAlign: 'center', fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>
                   Showing first 60 of {filtered.length} — narrow with search.
                 </div>
@@ -249,6 +266,67 @@ export default function HistoryPage() {
             </div>
           </div>
         </div>
+
+        {/* Slide-Up Year Summary Detail Sheet */}
+        {activeYearRow && createPortal(
+          <div className="modal-backdrop" onClick={() => setSelectedYearSheet(null)}>
+            <div className="modal-card glass modal-tall" style={{ width: 'min(540px, 100%)' }} onClick={(e) => e.stopPropagation()}>
+              <div style={{ flexShrink: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+                <h2 style={{ margin: 0, fontSize: 'var(--fs-title)', fontWeight: 700 }}>{activeYearRow.year} Summary</h2>
+                <button className="modal-x" onClick={() => setSelectedYearSheet(null)}>Done</button>
+              </div>
+
+              <div style={{ flex: 1, overflowY: 'auto', display: 'grid', gap: 12, alignContent: 'start', paddingBottom: 10 }}>
+                {activeYearRow.nwDelta != null && (
+                  <div className="vision-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span style={{ fontSize: 'var(--fs-xs)', fontWeight: 600, color: 'var(--text-muted)' }}>Net worth Δ</span>
+                    <span style={{ fontSize: 'var(--fs-card)', fontWeight: 700, color: 'var(--accent)', letterSpacing: '-0.02em' }}>
+                      {activeYearRow.nwDelta >= 0 ? '+' : '−'}{money0(Math.abs(activeYearRow.nwDelta))}
+                    </span>
+                  </div>
+                )}
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
+                  <div className="vision-row" style={{ textAlign: 'center', padding: '12px 8px' }}>
+                    <div style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text-muted)', marginBottom: 2 }}>Income</div>
+                    <b style={{ fontSize: 'var(--fs-sm)' }}>{money0(activeYearRow.income)}</b>
+                  </div>
+                  <div className="vision-row" style={{ textAlign: 'center', padding: '12px 8px' }}>
+                    <div style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text-muted)', marginBottom: 2 }}>Saved + Debt</div>
+                    <b style={{ fontSize: 'var(--fs-sm)', color: 'var(--accent)' }}>{money0(activeYearRow.savedAndDebt)}</b>
+                  </div>
+                  <div className="vision-row" style={{ textAlign: 'center', padding: '12px 8px' }}>
+                    <div style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text-muted)', marginBottom: 2 }}>Living</div>
+                    <b style={{ fontSize: 'var(--fs-sm)' }}>{money0(activeYearRow.living)}</b>
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gap: 6 }}>
+                  <div style={{ fontSize: 'var(--fs-xs)', fontWeight: 600, color: 'var(--text-muted)', padding: '2px 4px' }}>
+                    Monthly Category Averages
+                  </div>
+                  <div className="vision-row" style={{ display: 'grid', gap: 7 }}>
+                    {activeYearRow.topCats.map((c) => (
+                      <div key={c.name} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--fs-sm)', color: 'var(--text-secondary)' }}>
+                        <span>{c.name}</span>
+                        <b style={{ color: 'var(--text-primary)' }}>{money0(c.avg)}/mo</b>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <button
+                  className="vision-pill"
+                  onClick={() => jumpToYearSearch(activeYearRow.year)}
+                  style={{ justifySelf: 'center', fontSize: 'var(--fs-xs)', marginTop: 4 }}
+                >
+                  Search {activeYearRow.year} Bills &amp; Receipts
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
 
         {editTx && (
           <EditTransactionModal

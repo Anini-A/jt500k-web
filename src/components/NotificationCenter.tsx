@@ -44,10 +44,11 @@ export default function NotificationBell() {
   return (
     <>
       <button onClick={() => { setTab(actions.length ? 'action' : 'info'); setOpen(true) }} aria-label={total ? `${total} alerts` : 'Alerts'} title="Alerts"
-        style={{ position: 'relative', width: 40, height: 40, borderRadius: 'var(--radius-pill)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', border: '1px solid var(--glass-border)', background: 'var(--glass-bg)', color: 'var(--text-secondary)', cursor: 'pointer', overflow: 'visible', WebkitBackdropFilter: 'var(--blur-bar)', backdropFilter: 'var(--blur-bar)' }}>
+        className="icon-pill"
+        style={{ position: 'relative', overflow: 'visible' }}>
         <Bell size={18} style={{ position: 'relative', zIndex: 1 }} />
         {total > 0 && (
-          <span style={{ position: 'absolute', top: -5, right: -5, height: 19, minWidth: 19, boxSizing: 'border-box', padding: '0 5px', borderRadius: 'var(--radius-pill)', fontSize: 'var(--fs-2xs)', fontWeight: 700, lineHeight: '15px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: '#fff', background: urgent ? 'var(--expense)' : 'var(--accent)', border: '2px solid var(--page-plane)' }}>{total > 99 ? '99+' : total}</span>
+          <span style={{ position: 'absolute', top: -4, right: -4, height: 18, minWidth: 18, boxSizing: 'border-box', padding: '0 5px', borderRadius: 'var(--radius-pill)', fontSize: 'var(--fs-2xs)', fontWeight: 700, lineHeight: '14px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: '#fff', background: urgent ? 'var(--expense)' : 'var(--accent)', border: '2px solid var(--page-plane)', zIndex: 2 }}>{total > 99 ? '99+' : total}</span>
         )}
       </button>
 
@@ -117,7 +118,7 @@ function Item({ n, onDismiss, skip }: { n: Notif; onDismiss?: () => void; skip?:
   const urgent = n.severity === 'warn'
   const dot = urgent ? 'var(--expense)' : n.kind === 'action' ? 'var(--accent)' : 'var(--text-muted)'
   return (
-    <div style={{ display: 'flex', gap: 11, alignItems: 'flex-start', padding: '13px 14px', borderRadius: 'var(--radius-lg)', background: 'var(--surface-1)', border: '1px solid var(--border)' }}>
+    <div className="vision-row" style={{ display: 'flex', gap: 11, alignItems: 'flex-start' }}>
       <span style={{ width: 7, height: 7, borderRadius: '50%', background: dot, flexShrink: 0, marginTop: 6 }} />
       <div style={{ minWidth: 0, flex: 1 }}>
         <div style={{ fontWeight: 600, fontSize: 'var(--fs-base)' }}>{n.title}</div>

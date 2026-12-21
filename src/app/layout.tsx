@@ -3,7 +3,7 @@ import { Manrope } from 'next/font/google'
 import { Analytics } from '@vercel/analytics/next'
 import BottomNav from '@/components/BottomNav'
 import PullToRefresh from '@/components/PullToRefresh'
-import AddTransactionButton from '@/components/AddTransactionButton'
+import MomentBanner from '@/components/MomentBanner'
 import CapacitorInit from '@/components/CapacitorInit'
 import './globals.css'
 
@@ -45,8 +45,7 @@ export default function RootLayout({
       <body>
         <PullToRefresh />
         {children}
-        {/* Headless trigger kept for the Dec 2026 close-out bridge event */}
-        <AddTransactionButton trigger={false} />
+        <MomentBanner />
         <BottomNav />
         <CapacitorInit />
         <Analytics />

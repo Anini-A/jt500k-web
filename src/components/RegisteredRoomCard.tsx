@@ -65,7 +65,7 @@ const inp: React.CSSProperties = {
   boxSizing: 'border-box',
 }
 
-export default function RegisteredRoomCard({ person }: { person: string }) {
+export default function RegisteredRoomCard({ person, embedded = false }: { person: string; embedded?: boolean }) {
   const curYear = Number(today().slice(0, 4))
   const [year, setYear] = useState(Math.max(curYear, 2027))
   const [slots, setSlots] = useState<RoomSlot[]>([])
@@ -129,27 +129,18 @@ export default function RegisteredRoomCard({ person }: { person: string }) {
   const visible = person === 'Household' ? slots : slots.filter((s) => s.owner === person)
   if (!loading && visible.length === 0) return null
 
-  return (
-    <div className="vision-card" style={{ gap: 12 }}>
+  const content = (
+    <div style={{ display: 'grid', gap: 12 }}>
       {toastNode}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-        <span style={{ fontSize: 'var(--fs-xs)', fontWeight: 600, color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-          <ShieldCheck size={14} /> Contribution Room &amp; RESP Cap
-        </span>
+      <div style={{ display: 'flex', justifyContent: embedded ? 'flex-end' : 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+        {!embedded && (
+          <span style={{ fontSize: 'var(--fs-xs)', fontWeight: 600, color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <ShieldCheck size={14} /> Contribution Room &amp; RESP Cap
+          </span>
+        )}
         <div className="liquid-seg">
           {[2026, 2027].map((y) => (
-            <button key={y} onClick={() => { setYear(y); setEditingKey(null) }}
-              style={{
-                padding: '3px 10px',
-                borderRadius: 'var(--radius-pill)',
-                border: 'none',
-                cursor: 'pointer',
-                fontSize: 'var(--fs-xs)',
-                fontWeight: 600,
-                fontFamily: 'inherit',
-                background: year === y ? 'var(--surface-1)' : 'transparent',
-                color: year === y ? 'var(--text-primary)' : 'var(--text-muted)',
-              }}>
+            <button key={y} className={year === y ? 'active' : ''} onClick={() => { setYear(y); setEditingKey(null) }}>
               {y}
             </button>
           ))}
@@ -166,7 +157,7 @@ export default function RegisteredRoomCard({ person }: { person: string }) {
             const over = s.available_room > 0 && s.contributed > s.available_room
             const near = s.available_room > 0 && !over && s.pct >= 90
             const barPct = s.available_room > 0 ? Math.min(100, s.pct) : 0
-            const barColor = over ? 'var(--expense)' : near ? '#d97706' : 'linear-gradient(90deg, var(--savings), var(--income))'
+            const barColor = over ? 'var(--expense)' : near ? '#d97706' : undefined
             const isEditing = editingKey === key
 
             return (
@@ -177,7 +168,7 @@ export default function RegisteredRoomCard({ person }: { person: string }) {
                     <span style={{ fontWeight: 700, fontSize: 'var(--fs-base)' }}>{s.account_type}</span>
                     {s.hasGroupTfsa && (
                       <span title="Include payroll Group TFSA contributions in your CRA room total."
-                        style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text-muted)', background: 'var(--kpi-bg)', border: '1px solid var(--border)', borderRadius: 'var(--radius-pill)', padding: '1px 7px' }}>
+                        style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text-muted)', background: 'var(--kpi-bg)', borderRadius: 'var(--radius-pill)', padding: '2px 8px' }}>
                         incl. Group TFSA
                       </span>
                     )}
@@ -193,12 +184,12 @@ export default function RegisteredRoomCard({ person }: { person: string }) {
                 </div>
 
                 {s.available_room > 0 && (
-                  <div style={{ height: 6, borderRadius: 'var(--radius-pill)', background: 'var(--kpi-bg)', border: '1px solid var(--border)', overflow: 'hidden', marginTop: 7 }}>
-                    <div style={{ width: `${barPct}%`, height: '100%', borderRadius: 'var(--radius-pill)', background: barColor, transition: 'width .4s ease' }} />
+                  <div className="vision-bar-track" style={{ height: 6, marginTop: 4 }}>
+                    <div className="vision-bar-fill" style={{ width: `${barPct}%`, ...(barColor ? { background: barColor } : {}) }} />
                   </div>
                 )}
 
-                <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6, marginTop: 5, fontSize: 'var(--fs-2xs)', color: over ? 'var(--expense)' : near ? '#d97706' : 'var(--text-muted)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6, marginTop: 3, fontSize: 'var(--fs-2xs)', color: over ? 'var(--expense)' : near ? '#d97706' : 'var(--text-muted)' }}>
                   <span>
                     {s.available_room > 0
                       ? (over ? `Over by ${money(-s.remaining)} — check CRA My Account` : `${money(s.remaining)} room left (${Math.round(s.pct)}%)`)
@@ -218,17 +209,17 @@ export default function RegisteredRoomCard({ person }: { person: string }) {
                 )}
 
                 {s.lifetime && (
-                  <div className="liquid-well" style={{ marginTop: 8, padding: '10px 12px', display: 'grid', gap: 6 }}>
+                  <div className="vision-row" style={{ marginTop: 8, padding: '10px 12px', display: 'grid', gap: 6 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 'var(--fs-2xs)', gap: 8 }}>
                       <span style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
-                        Option B · $50K Lifetime RESP Cap
+                        $50K Lifetime RESP Cap
                       </span>
-                      <span style={{ fontWeight: 700, color: 'var(--savings-ink)' }}>
+                      <span style={{ fontWeight: 700, color: 'var(--accent)' }}>
                         {money(s.lifetime.lifetime_contributed)} / {money(s.lifetime.lifetime_limit)}
                       </span>
                     </div>
-                    <div style={{ height: 6, borderRadius: 'var(--radius-pill)', background: 'var(--seg-track)', overflow: 'hidden' }}>
-                      <div style={{ width: `${s.lifetime.pct_of_lifetime}%`, height: '100%', borderRadius: 'var(--radius-pill)', background: 'linear-gradient(90deg, var(--accent), var(--savings))' }} />
+                    <div className="vision-bar-track" style={{ height: 6 }}>
+                      <div className="vision-bar-fill" style={{ width: `${s.lifetime.pct_of_lifetime}%` }} />
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--fs-2xs)', color: 'var(--text-muted)', flexWrap: 'wrap', gap: 4 }}>
                       <span>
@@ -244,19 +235,19 @@ export default function RegisteredRoomCard({ person }: { person: string }) {
                 )}
 
                 {isEditing && (
-                  <div style={{ marginTop: 10, padding: 10, borderRadius: 'var(--radius-sm)', background: 'var(--kpi-bg)', border: '1px solid var(--border)', display: 'grid', gap: 8 }}>
+                  <div style={{ marginTop: 8, padding: 10, borderRadius: 'var(--radius-sm)', background: 'var(--kpi-bg)', display: 'grid', gap: 8 }}>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 8 }}>
                       <label style={{ display: 'grid', gap: 3 }}><span className="stat-label">{year} room ($)</span>
-                        <input style={inp} type="number" step="100" value={roomDraft} onChange={(e) => setRoomDraft(e.target.value)} placeholder="From CRA" /></label>
+                        <input className="vision-input" style={{ height: 36, fontSize: 'var(--fs-sm)' }} type="number" step="100" value={roomDraft} onChange={(e) => setRoomDraft(e.target.value)} placeholder="From CRA" /></label>
                       <label style={{ display: 'grid', gap: 3 }}><span className="stat-label">Contributed override</span>
-                        <input style={inp} type="number" step="50" value={contribDraft} onChange={(e) => setContribDraft(e.target.value)}
+                        <input className="vision-input" style={{ height: 36, fontSize: 'var(--fs-sm)' }} type="number" step="50" value={contribDraft} onChange={(e) => setContribDraft(e.target.value)}
                           placeholder={s.autoCategory ? `Auto: ${s.autoContributed}` : '0'} /></label>
                     </div>
                     <label style={{ display: 'grid', gap: 3 }}><span className="stat-label">Notes (optional)</span>
-                      <input style={inp} value={notesDraft} onChange={(e) => setNotesDraft(e.target.value)} placeholder="e.g. incl. payroll match" /></label>
+                      <input className="vision-input" style={{ height: 36, fontSize: 'var(--fs-sm)' }} value={notesDraft} onChange={(e) => setNotesDraft(e.target.value)} placeholder="e.g. incl. payroll match" /></label>
                     <div style={{ display: 'flex', gap: 8 }}>
-                      <button className="btn btn-primary" disabled={busy} onClick={() => save(s)} style={{ padding: '6px 14px', fontSize: 'var(--fs-xs)' }}>Save</button>
-                      <button className="btn btn-secondary" disabled={busy} onClick={() => setEditingKey(null)} style={{ padding: '6px 14px', fontSize: 'var(--fs-xs)' }}>Cancel</button>
+                      <button className="vision-cta" disabled={busy} onClick={() => save(s)} style={{ padding: '7px 14px', fontSize: 'var(--fs-xs)' }}>Save</button>
+                      <button className="vision-pill" disabled={busy} onClick={() => setEditingKey(null)} style={{ padding: '7px 14px', fontSize: 'var(--fs-xs)' }}>Cancel</button>
                     </div>
                   </div>
                 )}
@@ -267,4 +258,6 @@ export default function RegisteredRoomCard({ person }: { person: string }) {
       )}
     </div>
   )
+
+  return embedded ? content : <div className="vision-card" style={{ gap: 12 }}>{content}</div>
 }
