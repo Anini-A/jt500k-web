@@ -249,6 +249,7 @@ export function generateMonthCycles(month: string, streams: AllocationStream[]):
       const prevDim = daysInMonthYM(prevYM)
       const { y: py, m: pm } = parseMonthYM(prevYM)
       const c1Date = prevWeekday(ymdLocal(py, pm, prevDim))
+      const c1Short = shortDateLabel(c1Date)
       cycles.push({
         month,
         cycle_key: 'jean_c1',
@@ -256,9 +257,9 @@ export function generateMonthCycles(month: string, streams: AllocationStream[]):
         stream_name: s.name,
         role: s.role,
         owner: s.owner,
-        label: 'Cycle 1 · Covers 1st–14th',
-        short_label: 'Cycle 1',
-        coverage_label: `${monthShortLabel(month)} 1–14`,
+        label: `AJ Pay · ${c1Short}`,
+        short_label: `AJ Pay · ${c1Short}`,
+        coverage_label: `Covers ${monthShortLabel(month)} 1–14 living & bills`,
         pay_date: c1Date,
         default_amount: Number(s.default_amount),
         is_bonus_paycheque: false,
@@ -267,6 +268,7 @@ export function generateMonthCycles(month: string, streams: AllocationStream[]):
 
       // Cycle 2: funded by 15th (or prior Friday)
       const c2Date = prevWeekday(ymdLocal(y, m, 15))
+      const c2Short = shortDateLabel(c2Date)
       cycles.push({
         month,
         cycle_key: 'jean_c2',
@@ -274,9 +276,9 @@ export function generateMonthCycles(month: string, streams: AllocationStream[]):
         stream_name: s.name,
         role: s.role,
         owner: s.owner,
-        label: `Cycle 2 · Covers 15th–${dim}th`,
-        short_label: 'Cycle 2',
-        coverage_label: `${monthShortLabel(month)} 15–${dim}`,
+        label: `AJ Pay · ${c2Short}`,
+        short_label: `AJ Pay · ${c2Short}`,
+        coverage_label: `Covers ${monthShortLabel(month)} 15–${dim} living & bills`,
         pay_date: c2Date,
         default_amount: Number(s.default_amount),
         is_bonus_paycheque: false,
@@ -293,6 +295,7 @@ export function generateMonthCycles(month: string, streams: AllocationStream[]):
       while (cursor <= endOfMonth) {
         idx += 1
         const isBonus = idx >= 3
+        const dShort = shortDateLabel(cursor)
         cycles.push({
           month,
           cycle_key: `henriette_${idx}`,
@@ -300,11 +303,11 @@ export function generateMonthCycles(month: string, streams: AllocationStream[]):
           stream_name: s.name,
           role: s.role,
           owner: s.owner,
-          label: isBonus
-            ? `${s.owner} #${idx} · Bonus 3rd Pay`
-            : `${s.owner} Pay #${idx} · Debt & Wealth`,
-          short_label: isBonus ? `${s.owner} #${idx} ✨` : `${s.owner} #${idx}`,
-          coverage_label: shortDateLabel(cursor),
+          label: `HF Pay · ${dShort}`,
+          short_label: isBonus ? `HF Pay · ${dShort} ✨` : `HF Pay · ${dShort}`,
+          coverage_label: isBonus
+            ? '3rd paycheque bonus · 100% accelerates goal'
+            : 'Debt paydown (smallest balance first)',
           pay_date: cursor,
           default_amount: Number(s.default_amount),
           is_bonus_paycheque: isBonus,
@@ -315,6 +318,7 @@ export function generateMonthCycles(month: string, streams: AllocationStream[]):
     } else if (s.cadence === 'monthly') {
       const day = Math.min(dim, Math.max(1, Number(s.monthly_day) || 20))
       const payDate = prevWeekday(ymdLocal(y, m, day))
+      const pShort = shortDateLabel(payDate)
       cycles.push({
         month,
         cycle_key: s.key,
@@ -322,9 +326,9 @@ export function generateMonthCycles(month: string, streams: AllocationStream[]):
         stream_name: s.name,
         role: s.role,
         owner: s.owner,
-        label: s.name,
-        short_label: s.role === 'ccb' ? 'CCB · RESP' : s.name,
-        coverage_label: shortDateLabel(payDate),
+        label: `CCB · ${pShort}`,
+        short_label: `CCB · ${pShort}`,
+        coverage_label: 'Full benefit → Noah’s RESP',
         pay_date: payDate,
         default_amount: Number(s.default_amount),
         is_bonus_paycheque: false,

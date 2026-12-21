@@ -1,173 +1,129 @@
 :root {
-  --surface-1: #fbfbfc;
-  --page-plane: #f4f4f3;
-  --text-primary: #0b0b0b;
-  --text-secondary: #51535a;
-  --text-muted: #87898f;
-  --gridline: #e0e0e2;
-  --border: rgba(11, 11, 11, 0.1);
-  --accent: #2a78d6;
-  --accent-rgb: 42, 120, 214;
-  --accent-soft: #cde2fb;
-  --income: #1baf7a;
-  --income-soft: #d3f2e7;
-  --expense: #eb6834;
-  --expense-soft: #fbe3d6;
-  --savings: #6366f1;
-  --savings-soft: #e0e7ff;
-  /* Lane INK: the readable text tone for a pill sitting on that lane's -soft fill.
-     A lane colour on its own soft background lands around 2.3–2.6:1, so these
-     darker tones carry the label instead. Fills stay -soft, text takes -ink. */
-  /* ── Glass blur ───────────────────────────────────────────────────────────
-     Ten different recipes were in use — blur(30px) saturate(200%), blur(30px)
-     saturate(190%), blur(34px) saturate(160%) and so on — with nothing
-     distinguishing them but the order they were written in. Two now: one for
-     large surfaces, one for bars and chips.
-     Radius carries the material: at 18px the cards stopped reading as glass and
-     started reading as flat translucent panels, so the surface blur is back up.
-     Cost goes roughly with radius, and this is where it buys something. */
-  /* brightness stayed low here on purpose: 1.12/1.04 was washing whatever colour the
-     blur picked up toward flat white — the opposite of clear. Saturate is kept high
-     so real colour behind the glass (aurora, scrolled content) reads vividly through
-     it, the way looking through actual glass or water saturates what's behind it —
-     but nothing is painted ONTO the glass itself. A tinted-gradient version of this
-     was tried and looked like coloured plastic, not glass; clear means see-through. */
-  --blur-surface: blur(30px) saturate(240%) brightness(1.02);
-  --blur-bar: blur(18px) saturate(200%) brightness(1.0);
+  /* Option B — Apple visionOS "Spatial Frosted Glass" (Light) */
+  --surface-1: #ffffff;
+  --page-plane: #dfe3ea;
+  --text-primary: #16181d;
+  --text-secondary: #525866;
+  --text-muted: rgba(22, 24, 29, 0.54);
+  --gridline: rgba(22, 24, 29, 0.09);
+  --border: rgba(22, 24, 29, 0.07);
+  --accent: #059669;
+  --accent-rgb: 5, 150, 105;
+  --accent-soft: rgba(16, 185, 129, 0.14);
+  --income: #059669;
+  --income-soft: rgba(16, 185, 129, 0.14);
+  --expense: #d9534f;
+  --expense-soft: rgba(217, 83, 79, 0.13);
+  --savings: #64748b;
+  --savings-soft: rgba(100, 116, 139, 0.13);
+  --blur-surface: blur(48px) saturate(170%);
+  --blur-bar: blur(36px) saturate(170%);
 
-  /* ── Radius ───────────────────────────────────────────────────────────────
-     Sixteen distinct corner values were in use, most of them within a pixel or
-     two of each other and none of them meaning anything different. These seven
-     absorb them; nothing moves by more than 2px. Values below 8px (a progress
-     bar's inner fill, a sparkline cap) stay literal — they are geometry, not
-     surface styling. */
-  --radius-xs: 8px;      /* small chips, inline controls  (was 6, 7, 8, 9) */
-  --radius-sm: 10px;     /* form fields                   (was 10, 11)     */
-  --radius-md: 12px;     /* buttons, list rows            (was 12)         */
-  --radius-lg: 14px;     /* inset panels                  (was 14)         */
-  --radius-xl: 16px;     /* sheets, large panels          (was 16, 18)     */
-  --radius-2xl: 22px;    /* cards                         (was 20, 22)     */
-  --radius-pill: 999px;  /* pills, avatars, bars                           */
+  --radius-xs: 10px;
+  --radius-sm: 14px;
+  --radius-md: 18px;
+  --radius-lg: 20px;
+  --radius-xl: 26px;
+  --radius-2xl: 30px;
+  --radius-pill: 999px;
 
-  /* ── Chart series ─────────────────────────────────────────────────────────
-     Eight categorical slots, assigned in this fixed order and never cycled.
-     Each set was picked against its own surface rather than flipped from the
-     other, and both pass the same six checks: lightness band, chroma floor,
-     colour-blind separation on every adjacent pair (deutan/protan/tritan),
-     the normal-vision floor, and 3:1 contrast against the chart surface.
-     The palette they replace failed three of those — one slot read as grey,
-     and two pairs were indistinguishable.
-     Changing a value here means re-running the check; they are not free. */
-  --chart-1: #2f6fd0;
-  --chart-2: #d4571f;
-  --chart-3: #0f8a5f;
-  --chart-4: #8046e0;
-  --chart-5: #9c7508;
-  --chart-6: #0b9aa4;
-  --chart-7: #6d8c14;
-  --chart-8: #c93770;
+  --chart-1: #64748b;
+  --chart-2: #059669;
+  --chart-3: #475569;
+  --chart-4: #94a3b8;
+  --chart-5: #b45309;
+  --chart-6: #0f766e;
+  --chart-7: #334155;
+  --chart-8: #be123c;
 
-  --accent-ink: #1a5da8;
-  --income-ink: #0e6b49;
-  --expense-ink: #9c3c14;
-  --savings-ink: #3d40b0;
-  --warning-ink: #7e5814;
+  --accent-ink: #047857;
+  --income-ink: #047857;
+  --expense-ink: #b91c1c;
+  --savings-ink: #334155;
+  --warning-ink: #92400e;
 
-  /* Debt: its own amber lane, so a repayment never reads as ordinary spending. */
-  --warning: #c2892f;
-  --warning-soft: color-mix(in srgb, #e0a12b 16%, transparent);
-  --lip-top: 0.95;
-  --lip-bottom: 0.5;
-  --lip-side: 0.3;
-  --glass-underlight: rgba(120, 132, 156, 0.22);
-  --glass-bg: rgba(255, 255, 255, 0.22);
-  --glass-bg-strong: rgba(240, 240, 242, 0.9); /* modal shell — more opaque so content reads with full contrast */
-  --glass-border: rgba(255, 255, 255, 0.8);
-  --glass-shadow: 0 8px 32px rgba(24, 26, 30, 0.1);
-  --glass-sheen: inset 0 1px 0 rgba(255, 255, 255, 0.7);
-  --kpi-bg: rgba(255, 255, 255, 0.4);
-  /* segmented-control track / raised thumb */
-  --seg-track: rgba(11, 11, 11, 0.07);
-  --seg-thumb: #ffffff;
-  --header-bg: rgba(244, 244, 243, 0.95);
-  /* Liquid-glass polish: specular top highlight + inner light rim */
-  --glass-specular: linear-gradient(176deg, rgba(255, 255, 255, 0.85) 0%, rgba(255, 255, 255, 0.34) 12%, rgba(255, 255, 255, 0.06) 34%, rgba(255, 255, 255, 0) 60%);
-  --glass-rim: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+  --warning: #b45309;
+  --warning-soft: rgba(245, 158, 11, 0.15);
+  --lip-top: 0.92;
+  --lip-bottom: 0.28;
+  --lip-side: 0.12;
+  --glass-underlight: rgba(15, 23, 42, 0.08);
+  --glass-bg: rgba(255, 255, 255, 0.52);
+  --glass-bg-strong: rgba(235, 238, 244, 0.92);
+  --glass-border: rgba(255, 255, 255, 0.72);
+  --glass-shadow: 0 20px 44px -20px rgba(15, 23, 42, 0.14);
+  --glass-sheen: inset 0 1px 1px rgba(255, 255, 255, 0.92);
+  --kpi-bg: rgba(255, 255, 255, 0.34);
+  --seg-track: rgba(22, 24, 29, 0.08);
+  --seg-thumb: rgba(255, 255, 255, 0.90);
+  --header-bg: rgba(223, 227, 234, 0.85);
+  --glass-specular: none;
+  --glass-rim: inset 0 -1px 1px rgba(255, 255, 255, 0.28);
 
-  /* ── Type scale ───────────────────────────────────────────────────────────
-     Nine hand-rolled clamp() ramps used to do the work of three roles, so the
-     same kind of number came out at a different size depending on which card
-     it sat in. These three replace them. They stay fluid rather than fixed:
-     the vw term is what keeps a headline figure from looking lost on an iPad.
-
-     Sizes below the ramps don't need to scale — they are already at the floor
-     of comfortable reading — so they are plain steps. */
-  --fs-hero: clamp(34px, 9.5vw, 50px);          /* Home's headline figure, and the amount being typed
-                                                   into the add sheet — a number that owns the screen */
-  --fs-card: clamp(20px, 5.5vw, 30px);          /* every dashboard card's summary figure, and each
-                                                   member of a stat pair or trio. Also .stat-value. */
-  --fs-stat: clamp(15px, 4.6vw, 19px);          /* an inline stat in a group */
-
-  --fs-title: 18px;                             /* a sheet or modal heading (every <h2> in a panel) */
-  --fs-lg: 16px;                                /* a prominent row, a card heading */
-  --fs-md: 15px;                                /* a row title */
-  --fs-base: 14px;                              /* controls, form fields */
-  --fs-sm: 13px;                                /* the workhorse: list rows, secondary lines */
-  --fs-xs: 12px;                                /* the detail line under a row */
-  --fs-2xs: 11px;                               /* captions, and the uppercase section labels */
+  --fs-hero: clamp(32px, 8.5vw, 44px);
+  --fs-card: clamp(22px, 5.5vw, 30px);
+  --fs-stat: clamp(15px, 4.2vw, 18px);
+  --fs-title: 18px;
+  --fs-lg: 16px;
+  --fs-md: 15px;
+  --fs-base: 14px;
+  --fs-sm: 13px;
+  --fs-xs: 12px;
+  --fs-2xs: 11px;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --surface-1: #181a1d;
-    --page-plane: #0e0f10;
-    --text-primary: #ffffff;
-    --text-secondary: #c8cad0;
-    --text-muted: #93959c;
-    --gridline: #313338;
-    --border: rgba(255, 255, 255, 0.14);
-    --accent: #3987e5;
-    --accent-rgb: 57, 135, 229;
-    --accent-soft: #184f95;
-    --income: #199e70;
-    --income-soft: #123d31;
-    --expense: #d95926;
-    --expense-soft: #4a2c1c;
-    --savings: #818cf8;
-    --savings-soft: #312e81;
-    --chart-1: #5a95e6;
-    --chart-2: #db6a33;
-    --chart-3: #26a172;
-    --chart-4: #9c76e8;
-    --chart-5: #b08826;
-    --chart-6: #23a2ad;
-    --chart-7: #7d9a24;
-    --chart-8: #e25a8c;
+    /* Option B — Apple visionOS "Spatial Frosted Glass" (Dark) */
+    --surface-1: #1c1f26;
+    --page-plane: #121419;
+    --text-primary: #f5f5f7;
+    --text-secondary: rgba(245, 245, 247, 0.74);
+    --text-muted: rgba(245, 245, 247, 0.54);
+    --gridline: rgba(255, 255, 255, 0.12);
+    --border: rgba(255, 255, 255, 0.08);
+    --accent: #6ee7b7;
+    --accent-rgb: 110, 231, 183;
+    --accent-soft: rgba(110, 231, 183, 0.16);
+    --income: #6ee7b7;
+    --income-soft: rgba(16, 185, 129, 0.18);
+    --expense: #fb7185;
+    --expense-soft: rgba(244, 63, 94, 0.18);
+    --savings: #cbd5e1;
+    --savings-soft: rgba(255, 255, 255, 0.10);
+    --chart-1: #94a3b8;
+    --chart-2: #6ee7b7;
+    --chart-3: #cbd5e1;
+    --chart-4: #64748b;
+    --chart-5: #fbbf24;
+    --chart-6: #5eead4;
+    --chart-7: #a5b4fc;
+    --chart-8: #fb7185;
 
-    --accent-ink: #8bbdf3;
-    --income-ink: #6fd9b0;
-    --expense-ink: #ff9a72;
-    --savings-ink: #a5adf5;
-    --warning-ink: #f0c274;
+    --accent-ink: #6ee7b7;
+    --income-ink: #6ee7b7;
+    --expense-ink: #fda4af;
+    --savings-ink: #e2e8f0;
+    --warning-ink: #fcd34d;
 
-    --warning: #e0a12b;
-    --warning-soft: color-mix(in srgb, #e0a12b 22%, transparent);
+    --warning: #fbbf24;
+    --warning-soft: rgba(245, 158, 11, 0.20);
 
-    --lip-top: 0.5;
-    --lip-bottom: 0.22;
-    --lip-side: 0.14;
-    --glass-underlight: rgba(0, 0, 0, 0.35);
-    --glass-bg: rgba(28, 30, 33, 0.32);
-    --glass-bg-strong: rgba(24, 26, 29, 0.9); /* modal shell — more opaque for content contrast */
-    --glass-border: rgba(255, 255, 255, 0.2);
-    --glass-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
-    --glass-sheen: inset 0 1px 0 rgba(255, 255, 255, 0.12);
-    --kpi-bg: rgba(255, 255, 255, 0.07);
+    --lip-top: 0.24;
+    --lip-bottom: 0.06;
+    --lip-side: 0.06;
+    --glass-underlight: rgba(0, 0, 0, 0.40);
+    --glass-bg: rgba(128, 132, 146, 0.22);
+    --glass-bg-strong: rgba(28, 31, 38, 0.90);
+    --glass-border: rgba(255, 255, 255, 0.18);
+    --glass-shadow: 0 22px 48px -20px rgba(0, 0, 0, 0.55);
+    --glass-sheen: inset 0 1px 1px rgba(255, 255, 255, 0.24);
+    --kpi-bg: rgba(255, 255, 255, 0.065);
     --seg-track: rgba(255, 255, 255, 0.09);
-    --seg-thumb: #3a3d42;
-    --header-bg: rgba(14, 15, 16, 0.95);
-    --glass-specular: linear-gradient(176deg, rgba(255, 255, 255, 0.4) 0%, rgba(255, 255, 255, 0.12) 12%, rgba(255, 255, 255, 0.03) 34%, rgba(255, 255, 255, 0) 60%);
-    --glass-rim: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+    --seg-thumb: rgba(255, 255, 255, 0.22);
+    --header-bg: rgba(18, 20, 25, 0.85);
+    --glass-specular: none;
+    --glass-rim: inset 0 -1px 1px rgba(255, 255, 255, 0.06);
   }
 }
 
@@ -518,9 +474,7 @@ a:hover {
   min-height: 100dvh;
 }
 
-/* Multi-lobe ambient aurora canvas — subtle sapphire, emerald-teal & soft indigo
-   light pools so Liquid Glass surfaces genuinely refract depth and colour in both
-   light and dark modes, while keeping typography crisp and calm. */
+/* Option B — Apple visionOS Spatial Ambient Backdrop */
 .bg-aurora::before {
   content: "";
   position: fixed;
@@ -528,11 +482,10 @@ a:hover {
   z-index: -2;
   pointer-events: none;
   background:
-    radial-gradient(960px 640px at 14% -8%, rgba(42, 120, 214, 0.22), transparent 64%),
-    radial-gradient(840px 580px at 88% 8%, rgba(27, 175, 122, 0.16), transparent 62%),
-    radial-gradient(900px 640px at 62% 96%, rgba(99, 102, 241, 0.14), transparent 64%),
-    radial-gradient(720px 520px at 8% 72%, rgba(56, 189, 248, 0.10), transparent 66%);
-  background-color: var(--page-plane);
+    radial-gradient(900px 640px at 50% -6%, rgba(255, 255, 255, 0.92), transparent 70%),
+    radial-gradient(760px 620px at 12% 48%, rgba(199, 210, 224, 0.55), transparent 68%),
+    radial-gradient(760px 620px at 88% 72%, rgba(212, 223, 217, 0.55), transparent 68%),
+    #dfe3ea;
 }
 
 .bg-aurora::after {
@@ -541,29 +494,24 @@ a:hover {
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0) 28%),
-    radial-gradient(circle at 50% 0%, rgba(255, 255, 255, 0.16), transparent 55%);
+  background: none;
 }
 
 @media (prefers-color-scheme: dark) {
   .bg-aurora::before {
     background:
-      radial-gradient(980px 680px at 16% -6%, rgba(57, 135, 229, 0.28), transparent 62%),
-      radial-gradient(860px 580px at 86% 10%, rgba(25, 158, 112, 0.20), transparent 60%),
-      radial-gradient(960px 680px at 64% 96%, rgba(129, 140, 248, 0.18), transparent 64%),
-      radial-gradient(700px 500px at 6% 74%, rgba(14, 165, 233, 0.12), transparent 64%);
-    background-color: var(--page-plane);
+      radial-gradient(900px 660px at 50% -8%, rgba(148, 163, 184, 0.22), transparent 68%),
+      radial-gradient(760px 620px at 16% 52%, rgba(99, 102, 241, 0.16), transparent 70%),
+      radial-gradient(720px 600px at 86% 78%, rgba(52, 211, 153, 0.12), transparent 70%),
+      #121419;
   }
-  .bg-aurora::after {
-    background: linear-gradient(180deg, rgba(255, 255, 255, 0.04) 0%, transparent 28%);
-  }
+  .bg-aurora::after { background: none; }
 }
 
 .wrap {
-  max-width: 1200px;
+  max-width: 660px;
   margin: 0 auto;
-  padding: 24px 32px 64px;
+  padding: 24px 20px 104px;
 }
 
 /* Header bar — same rounded-card radius as the rest of the site, gently tinted
@@ -708,25 +656,30 @@ header.top > :last-child { margin-right: 3px; } /* web: pull in to the card edge
   position: relative;
   display: inline-flex;
   align-items: center;
-  min-height: 42px;
+  min-height: 44px;
   box-sizing: border-box;
-  gap: 2px;
+  gap: 3px;
   padding: 4px;
-  border-radius: var(--radius-pill);
-  background: var(--glass-specular), var(--glass-bg);
-  background-repeat: no-repeat;
-  -webkit-backdrop-filter: var(--blur-surface);
-  backdrop-filter: var(--blur-surface);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.62);
+  -webkit-backdrop-filter: blur(48px) saturate(180%);
+  backdrop-filter: blur(48px) saturate(180%);
   border: none;
-  box-shadow: var(--glass-sheen), var(--glass-rim);
+  box-shadow: 0 16px 40px -12px rgba(0, 0, 0, 0.18), inset 0 1px 1px rgba(255, 255, 255, 0.95);
+}
+@media (prefers-color-scheme: dark) {
+  .page-segs {
+    background: rgba(128, 132, 146, 0.28);
+    box-shadow: 0 18px 44px -10px rgba(0, 0, 0, 0.60), inset 0 1px 1px rgba(255, 255, 255, 0.28);
+  }
 }
 .page-seg {
   flex-shrink: 0;
-  padding: 6px 16px;
-  border-radius: var(--radius-pill);
+  padding: 7px 18px;
+  border-radius: 999px;
   border: none;
   background: transparent;
-  color: var(--text-muted);
+  color: var(--text-secondary);
   font-weight: 600;
   font-size: var(--fs-sm);
   cursor: pointer;
@@ -735,14 +688,19 @@ header.top > :last-child { margin-right: 3px; } /* web: pull in to the card edge
   transition: background .2s ease, color .2s ease, box-shadow .2s ease;
 }
 .page-seg:hover { color: var(--text-primary); }
-/* active = a raised liquid-glass chip, same recipe as the bottom nav's active tab */
 .page-seg.active {
-  background: var(--glass-specular), color-mix(in srgb, var(--surface-1) 80%, transparent);
-  background-repeat: no-repeat;
-  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.90);
+  color: #111318;
   font-weight: 700;
-  border: 1px solid var(--glass-border);
-  box-shadow: 0 3px 10px color-mix(in srgb, var(--accent) 16%, transparent), var(--glass-sheen), var(--glass-rim), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  border: none;
+  box-shadow: 0 6px 20px -8px rgba(0, 0, 0, 0.18), inset 0 1px 0 #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  .page-seg.active {
+    background: rgba(255, 255, 255, 0.22);
+    color: #ffffff;
+    box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.38);
+  }
 }
 
 /* mobile pill: · Label · (currently unreachable — .page-pill is hidden below 640px in
@@ -906,75 +864,97 @@ header.top h1 {
   }
 }
 
-/* Unified Liquid Glass card surface — upgrades every card across the app with
-   subtle refractive translucency, top specular edge highlight, and soft lift. */
-.card {
+/* Option B — Apple visionOS Borderless Frosted Spatial Platters */
+.card,
+.liquid-card,
+.vision-card {
   position: relative;
-  border-radius: var(--radius-2xl);
+  border-radius: 30px;
   padding: 20px;
   display: flex;
   flex-direction: column;
-  background:
-    var(--glass-specular),
-    color-mix(in srgb, var(--surface-1) 74%, transparent);
-  background-repeat: no-repeat;
-  background-size: 100% 96px, 100% 100%;
-  -webkit-backdrop-filter: blur(24px) saturate(190%);
-  backdrop-filter: blur(24px) saturate(190%);
-  border: 1px solid color-mix(in srgb, var(--glass-border) 75%, var(--border));
+  background: rgba(255, 255, 255, 0.54);
+  -webkit-backdrop-filter: blur(48px) saturate(170%);
+  backdrop-filter: blur(48px) saturate(170%);
+  border: none;
   box-shadow:
-    0 12px 34px -14px rgba(18, 22, 34, 0.14),
-    0 2px 6px rgba(18, 22, 34, 0.04),
-    inset 0 1px 0 rgba(255, 255, 255, var(--lip-top)),
-    inset 0 -1px 0 rgba(255, 255, 255, calc(var(--lip-bottom) * 0.65));
+    0 20px 44px -20px rgba(15, 23, 42, 0.14),
+    inset 0 1px 1px rgba(255, 255, 255, 0.92),
+    inset 0 -1px 1px rgba(255, 255, 255, 0.28);
 }
 
 @media (prefers-color-scheme: dark) {
-  .card {
-    background:
-      var(--glass-specular),
-      color-mix(in srgb, var(--surface-1) 66%, transparent);
-    background-repeat: no-repeat;
-    background-size: 100% 96px, 100% 100%;
+  .card,
+  .liquid-card,
+  .vision-card {
+    background: rgba(128, 132, 146, 0.22);
     box-shadow:
-      0 14px 40px -12px rgba(0, 0, 0, 0.55),
-      inset 0 1px 0 rgba(255, 255, 255, var(--lip-top)),
-      inset 0 -1px 0 rgba(255, 255, 255, calc(var(--lip-bottom) * 0.5));
+      0 22px 48px -20px rgba(0, 0, 0, 0.55),
+      inset 0 1px 1px rgba(255, 255, 255, 0.24),
+      inset 0 -1px 1px rgba(255, 255, 255, 0.06);
   }
 }
 
-/* Hero Liquid Glass panel — even clearer refractive body with full 4-edge lit bevel */
-.liquid-card {
+.vision-row,
+.liquid-well,
+.bucket-tile {
   position: relative;
-  border-radius: var(--radius-2xl);
-  padding: 20px;
-  display: flex;
-  flex-direction: column;
-  background:
-    var(--glass-specular),
-    color-mix(in srgb, var(--surface-1) 56%, transparent);
-  background-repeat: no-repeat;
-  background-size: 100% 110px, 100% 100%;
-  -webkit-backdrop-filter: var(--blur-surface);
-  backdrop-filter: var(--blur-surface);
+  border-radius: 20px;
+  padding: 13px 15px;
+  background: rgba(255, 255, 255, 0.36);
   border: none;
-  box-shadow:
-    0 18px 46px -16px rgba(18, 28, 48, 0.20),
-    0 0 0 1px var(--glass-border),
-    inset 0 1.5px 0.5px -0.5px rgba(255, 255, 255, var(--lip-top)),
-    inset 0 -1.5px 0.5px -0.5px rgba(255, 255, 255, var(--lip-bottom)),
-    inset 1.5px 0 1px -1px rgba(255, 255, 255, var(--lip-side)),
-    inset -1.5px 0 1px -1px rgba(255, 255, 255, var(--lip-side)),
-    inset 0 22px 28px -24px rgba(255, 255, 255, var(--lip-top)),
-    inset 0 -22px 28px -24px var(--glass-underlight);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.62);
+  transition: background 0.18s ease, box-shadow 0.18s ease;
 }
 
-.liquid-well {
-  border-radius: var(--radius-lg);
-  padding: 12px 14px;
-  background: color-mix(in srgb, var(--kpi-bg) 72%, transparent);
-  border: 1px solid color-mix(in srgb, var(--glass-border) 55%, var(--border));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, calc(var(--lip-top) * 0.45));
+@media (prefers-color-scheme: dark) {
+  .vision-row,
+  .liquid-well,
+  .bucket-tile {
+    background: rgba(255, 255, 255, 0.065);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10);
+  }
+}
+
+.bucket-tile.checked {
+  background: rgba(16, 185, 129, 0.10);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+.vision-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 15px;
+  border-radius: 999px;
+  border: none;
+  background: rgba(255, 255, 255, 0.36);
+  color: #525866;
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+}
+.vision-pill:hover { color: var(--text-primary); }
+.vision-pill.active {
+  background: rgba(255, 255, 255, 0.90);
+  color: #111318;
+  font-weight: 700;
+  box-shadow: 0 6px 20px -8px rgba(0, 0, 0, 0.18), inset 0 1px 0 #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  .vision-pill {
+    background: rgba(255, 255, 255, 0.08);
+    color: rgba(245, 245, 247, 0.68);
+  }
+  .vision-pill.active {
+    background: rgba(255, 255, 255, 0.22);
+    color: #ffffff;
+    box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.38);
+  }
 }
 
 .liquid-seg {
@@ -982,16 +962,21 @@ header.top h1 {
   align-items: center;
   gap: 3px;
   padding: 4px;
-  border-radius: var(--radius-pill);
-  background: var(--glass-specular), color-mix(in srgb, var(--seg-track) 88%, var(--glass-bg));
-  background-repeat: no-repeat;
-  -webkit-backdrop-filter: var(--blur-bar);
-  backdrop-filter: var(--blur-bar);
-  border: 1px solid color-mix(in srgb, var(--glass-border) 68%, var(--border));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, calc(var(--lip-top) * 0.5));
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.34);
+  -webkit-backdrop-filter: blur(36px) saturate(170%);
+  backdrop-filter: blur(36px) saturate(170%);
+  border: none;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
   max-width: 100%;
   overflow-x: auto;
   scrollbar-width: none;
+}
+@media (prefers-color-scheme: dark) {
+  .liquid-seg {
+    background: rgba(255, 255, 255, 0.08);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  }
 }
 .liquid-seg::-webkit-scrollbar { display: none; }
 .liquid-seg button {
@@ -1003,7 +988,7 @@ header.top h1 {
   font-size: var(--fs-sm);
   font-weight: 600;
   padding: 7px 14px;
-  border-radius: var(--radius-pill);
+  border-radius: 999px;
   cursor: pointer;
   white-space: nowrap;
   display: inline-flex;
@@ -1013,95 +998,133 @@ header.top h1 {
 }
 .liquid-seg button:hover { color: var(--text-primary); }
 .liquid-seg button.active {
-  background: var(--glass-specular), color-mix(in srgb, var(--surface-1) 88%, transparent);
-  background-repeat: no-repeat;
-  color: var(--accent-ink);
+  background: rgba(255, 255, 255, 0.90);
+  color: #111318;
   font-weight: 700;
-  border: 1px solid var(--glass-border);
-  box-shadow:
-    0 3px 10px color-mix(in srgb, var(--accent) 18%, transparent),
-    inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  box-shadow: 0 6px 20px -8px rgba(0, 0, 0, 0.18), inset 0 1px 0 #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  .liquid-seg button.active {
+    background: rgba(255, 255, 255, 0.22);
+    color: #ffffff;
+    box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.38);
+  }
 }
 
-.liquid-cta {
+/* Monochrome visionOS Primary CTA */
+.vision-cta,
+.liquid-cta,
+.liquid-cta.emerald {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 11px 18px;
-  border-radius: var(--radius-pill);
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--savings) 78%, var(--accent)));
-  color: #fff;
+  padding: 13px 20px;
+  border-radius: 999px;
+  border: none;
+  background: #16181d;
+  color: #ffffff;
   font: inherit;
   font-size: var(--fs-base);
   font-weight: 700;
   cursor: pointer;
   text-decoration: none;
-  box-shadow:
-    0 8px 24px -8px color-mix(in srgb, var(--accent) 55%, transparent),
-    inset 0 1px 0 rgba(255, 255, 255, 0.45);
-  transition: transform 0.15s ease, box-shadow 0.2s ease, opacity 0.15s ease;
+  box-shadow: 0 10px 24px -10px rgba(0, 0, 0, 0.45);
+  transition: transform 0.15s ease, opacity 0.15s ease;
 }
-.liquid-cta:hover { transform: translateY(-1px); text-decoration: none; }
-.liquid-cta:active { transform: scale(0.98); }
-.liquid-cta:disabled { opacity: 0.55; cursor: not-allowed; transform: none; }
-.liquid-cta.emerald {
-  background: linear-gradient(135deg, var(--income), #0f8a5f);
-  box-shadow:
-    0 8px 24px -8px color-mix(in srgb, var(--income) 55%, transparent),
-    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+@media (prefers-color-scheme: dark) {
+  .vision-cta,
+  .liquid-cta,
+  .liquid-cta.emerald {
+    background: rgba(255, 255, 255, 0.92);
+    color: #0f1115;
+    box-shadow: 0 10px 28px -8px rgba(255, 255, 255, 0.25);
+  }
+}
+.vision-cta:hover, .liquid-cta:hover { opacity: 0.92; text-decoration: none; }
+.vision-cta:active, .liquid-cta:active { transform: scale(0.98); }
+.vision-cta:disabled, .liquid-cta:disabled { opacity: 0.48; cursor: not-allowed; transform: none; }
+
+.vision-bar-track {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(22, 24, 29, 0.09);
+  overflow: hidden;
+}
+@media (prefers-color-scheme: dark) {
+  .vision-bar-track { background: rgba(255, 255, 255, 0.14); }
+}
+.vision-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #94a3b8, #10b981);
+  transition: width 0.45s cubic-bezier(.22, .9, .3, 1);
+}
+
+.vision-chk {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid rgba(148, 163, 184, 0.58);
+  background: transparent;
+  color: #ffffff;
+  cursor: pointer;
+  padding: 0;
+  transition: all 0.18s ease;
+}
+.vision-chk.on {
+  background: #10b981;
+  border-color: #10b981;
+}
+
+.vision-input {
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 14px;
+  border: none;
+  background: rgba(255, 255, 255, 0.58);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--fs-base);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  box-sizing: border-box;
+  outline: none;
+}
+@media (prefers-color-scheme: dark) {
+  .vision-input {
+    background: rgba(255, 255, 255, 0.10);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  }
 }
 
 .liquid-badge {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 9px;
-  border-radius: var(--radius-pill);
-  font-size: var(--fs-2xs);
-  font-weight: 700;
-  letter-spacing: 0.01em;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
   white-space: nowrap;
 }
-.liquid-badge.accent { background: var(--accent-soft); color: var(--accent-ink); }
-.liquid-badge.income { background: var(--income-soft); color: var(--income-ink); }
+.liquid-badge.accent,
+.liquid-badge.income { background: rgba(16, 185, 129, 0.16); color: var(--income-ink); }
 .liquid-badge.warning { background: var(--warning-soft); color: var(--warning-ink); }
 .liquid-badge.expense { background: var(--expense-soft); color: var(--expense-ink); }
-.liquid-badge.savings { background: var(--savings-soft); color: var(--savings-ink); }
-.liquid-badge.neutral { background: var(--kpi-bg); color: var(--text-secondary); border: 1px solid var(--border); }
-
-.bucket-tile {
-  position: relative;
-  border-radius: var(--radius-xl);
-  padding: 14px 16px;
-  background:
-    var(--glass-specular),
-    color-mix(in srgb, var(--surface-1) 66%, transparent);
-  background-repeat: no-repeat;
-  background-size: 100% 64px, 100% 100%;
-  -webkit-backdrop-filter: var(--blur-bar);
-  backdrop-filter: var(--blur-bar);
-  border: 1px solid color-mix(in srgb, var(--glass-border) 72%, var(--border));
-  box-shadow:
-    0 6px 20px -10px rgba(18, 22, 34, 0.14),
-    inset 0 1px 0 rgba(255, 255, 255, var(--lip-top));
-  transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
-}
-.bucket-tile.checked {
-  border-color: color-mix(in srgb, var(--income) 60%, var(--glass-border));
-  background:
-    var(--glass-specular),
-    color-mix(in srgb, var(--income-soft) 36%, var(--surface-1));
-}
+.liquid-badge.savings,
+.liquid-badge.neutral { background: var(--kpi-bg); color: var(--text-secondary); }
 
 @media (prefers-reduced-transparency: reduce) {
-  .card, .liquid-card, .liquid-well, .liquid-seg, .bucket-tile {
+  .card, .liquid-card, .vision-card, .vision-row, .liquid-well, .liquid-seg, .bucket-tile {
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
     background: var(--surface-1);
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
-    border: 1px solid var(--border);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
   }
 }
 
@@ -1191,15 +1214,24 @@ header.top h1 {
 }
 
 .btn-primary {
-  background: linear-gradient(135deg, var(--accent), #1e63b8);
-  color: #fff;
-  border-color: rgba(255, 255, 255, 0.2);
+  background: #16181d;
+  color: #ffffff;
+  border: none;
+  box-shadow: 0 10px 24px -10px rgba(0, 0, 0, 0.45);
+}
+@media (prefers-color-scheme: dark) {
+  .btn-primary {
+    background: rgba(255, 255, 255, 0.92);
+    color: #0f1115;
+    box-shadow: 0 10px 28px -8px rgba(255, 255, 255, 0.25);
+  }
 }
 
 .btn-secondary {
-  background: var(--glass-bg);
-  color: var(--accent);
-  border: 1px solid var(--glass-border);
+  background: var(--kpi-bg);
+  color: var(--text-primary);
+  border: none;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45);
 }
 
 /* Icon pills that expand to a label on hover */
@@ -1210,22 +1242,23 @@ header.top h1 {
   align-items: center;
   justify-content: center;
   height: 40px;
-  padding: 0 10px; /* 10 + 20px icon + 10 = 40×40 circle, matching the alert bell */
-  border-radius: var(--radius-pill);
+  padding: 0 10px;
+  border-radius: 999px;
   color: var(--text-primary);
-  background: var(--glass-bg);
-  background-repeat: no-repeat;
-  border: 1px solid var(--glass-border);
-  /* --blur-surface's 30px was disproportionate on a 40px circle — a blur radius
-     three-quarters of the element's own size, which is what was making the icon
-     glyph look soft/smeared at its edges rather than crisp. The alert bell (same
-     size) already used --blur-bar for this reason; icon-pill just hadn't matched it. */
-  -webkit-backdrop-filter: var(--blur-bar);
-  backdrop-filter: var(--blur-bar);
-  box-shadow: var(--glass-sheen), var(--glass-rim);
+  background: rgba(255, 255, 255, 0.40);
+  border: none;
+  -webkit-backdrop-filter: blur(36px) saturate(170%);
+  backdrop-filter: blur(36px) saturate(170%);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.72), 0 8px 20px -10px rgba(0, 0, 0, 0.16);
   cursor: pointer;
   text-decoration: none;
   transition: transform 0.18s ease, box-shadow 0.24s ease;
+}
+@media (prefers-color-scheme: dark) {
+  .icon-pill {
+    background: rgba(255, 255, 255, 0.10);
+    box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.20), 0 8px 22px -10px rgba(0, 0, 0, 0.55);
+  }
 }
 /* Guarantees the icon composites on its own paint layer above the blurred backdrop —
    defensive against the WebKit compositing quirk where backdrop-filter can bleed
@@ -1292,9 +1325,17 @@ header.top h1 {
 }
 
 .icon-pill.accent {
-  background: linear-gradient(135deg, var(--accent), #1e63b8);
-  color: #fff;
-  border-color: rgba(255, 255, 255, 0.2);
+  background: #16181d;
+  color: #ffffff;
+  border: none;
+  box-shadow: 0 10px 24px -10px rgba(0, 0, 0, 0.45);
+}
+@media (prefers-color-scheme: dark) {
+  .icon-pill.accent {
+    background: rgba(255, 255, 255, 0.92);
+    color: #0f1115;
+    box-shadow: 0 10px 28px -8px rgba(255, 255, 255, 0.25);
+  }
 }
 
 /* Expanding search — magnifying glass that grows into a field on hover/focus */
@@ -1480,30 +1521,20 @@ header.top h1 {
    page, and — because body paints the canvas this same colour — the strip below the
    layout viewport in the installed iOS PWA is already the sheet's colour, so no white
    band can appear under it. The specular sheen and rim still carry the glass look. */
-.modal-card.glass { background-color: var(--page-plane); box-shadow: var(--glass-shadow), var(--glass-sheen), var(--glass-rim); }
-/* …and echoes the aurora's own top glow, so a sheet reads as the site's surface rather
-   than a flat panel. Softer alpha than the page (content in here is dense) and sized to
-   die out well above the sheet's bottom edge — that edge has to stay pure --page-plane,
-   because it's what meets the canvas in the strip below the layout viewport. Put a
-   bottom glow back and the white band returns as a colour mismatch down there. */
 .modal-card.glass {
-  background-image:
-    var(--glass-specular),
-    radial-gradient(1200px 560px at 22% -6%, rgba(42, 120, 214, 0.1), transparent 70%);
-  background-repeat: no-repeat;
-  background-size: 100% 96px, auto;
+  background: rgba(235, 238, 244, 0.92);
+  -webkit-backdrop-filter: blur(48px) saturate(170%);
+  backdrop-filter: blur(48px) saturate(170%);
+  border: none;
+  box-shadow: 0 24px 60px -16px rgba(0, 0, 0, 0.26), inset 0 1px 1px #ffffff;
 }
 @media (prefers-color-scheme: dark) {
   .modal-card.glass {
-    background-image:
-      var(--glass-specular),
-      radial-gradient(1200px 560px at 22% -6%, rgba(57, 135, 229, 0.13), transparent 70%);
+    background: rgba(28, 31, 38, 0.90);
+    box-shadow: 0 26px 64px -16px rgba(0, 0, 0, 0.65), inset 0 1px 1px rgba(255, 255, 255, 0.20);
   }
 }
-.modal-card.glass::before {
-  content: ''; position: absolute; top: 0; left: 0; right: 0; height: 120px;
-  border-radius: var(--radius-2xl) 22px 0 0; background: var(--glass-specular); opacity: 0.7; pointer-events: none;
-}
+.modal-card.glass::before { display: none; }
 
 /* ── Mobile: modals become native-style bottom sheets that slide up ── */
 @media (max-width: 640px) {
@@ -1632,30 +1663,27 @@ header.top h1 {
    unlike a card they always have real content behind them to bend — this is where
    the material earns its keep. Same lit bevel as .glass, with a deeper lift. */
 .nav-pill, .nav-fab {
-  background: var(--glass-specular), var(--glass-bg);
-  background-repeat: no-repeat;
-  -webkit-backdrop-filter: var(--blur-surface);
-  backdrop-filter: var(--blur-surface);
+  -webkit-backdrop-filter: blur(48px) saturate(180%);
+  backdrop-filter: blur(48px) saturate(180%);
   border: none;
-  box-shadow:
-    0 10px 34px rgba(20, 20, 25, 0.20),
-    0 0 0 1px var(--glass-border),
-    inset 0 1.5px 0.5px -0.5px rgba(255, 255, 255, var(--lip-top)),
-    inset 0 -1.5px 0.5px -0.5px rgba(255, 255, 255, var(--lip-bottom)),
-    inset 1.5px 0 1px -1px rgba(255, 255, 255, var(--lip-side)),
-    inset -1.5px 0 1px -1px rgba(255, 255, 255, var(--lip-side)),
-    inset 0 14px 20px -18px rgba(255, 255, 255, var(--lip-top)),
-    inset 0 -18px 22px -20px var(--glass-underlight);
 }
 .nav-pill {
   flex: 1;
   min-width: 0;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   align-items: center;
   gap: 2px;
-  padding: 4px;
-  border-radius: var(--radius-pill);
+  padding: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.60);
+  box-shadow: 0 16px 40px -12px rgba(0, 0, 0, 0.18), inset 0 1px 1px rgba(255, 255, 255, 0.95);
+}
+@media (prefers-color-scheme: dark) {
+  .nav-pill {
+    background: rgba(128, 132, 146, 0.28);
+    box-shadow: 0 18px 44px -10px rgba(0, 0, 0, 0.60), inset 0 1px 1px rgba(255, 255, 255, 0.28);
+  }
 }
 .nav-pill button {
   width: 100%;
@@ -1665,42 +1693,49 @@ header.top h1 {
   align-items: center;
   justify-content: center;
   gap: 2px;
-  border: 1px solid transparent;
+  border: none;
   background: transparent;
   cursor: pointer;
   color: var(--text-secondary);
   font-family: inherit;
-  border-radius: var(--radius-pill);
+  border-radius: 999px;
   transition: color .15s ease, background .18s ease, box-shadow .2s ease, transform .1s ease;
 }
 .nav-label {
-  font-size: 10.5px;
-  font-weight: 700;
+  font-size: 11px;
+  font-weight: 600;
   letter-spacing: -0.01em;
   line-height: 1;
 }
-/* active = a raised liquid-glass chip (specular + sheen + inner rim), not a solid colour */
 .nav-pill button.active {
-  color: var(--accent);
-  background: var(--glass-specular), color-mix(in srgb, var(--surface-1) 82%, transparent);
-  background-repeat: no-repeat;
-  border: 1px solid var(--glass-border);
-  box-shadow: 0 3px 10px color-mix(in srgb, var(--accent) 18%, transparent), var(--glass-sheen), var(--glass-rim), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  color: #111318;
+  background: rgba(255, 255, 255, 0.90);
+  border: none;
+  box-shadow: 0 6px 20px -8px rgba(0, 0, 0, 0.18), inset 0 1px 0 #ffffff;
 }
+@media (prefers-color-scheme: dark) {
+  .nav-pill button.active {
+    color: #ffffff;
+    background: rgba(255, 255, 255, 0.22);
+    box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.38);
+  }
+}
+/* Monochrome circular AI orb — Option B visionOS */
 .nav-fab {
   width: 56px; height: 56px; flex-shrink: 0;
   display: inline-flex; align-items: center; justify-content: center;
-  border-radius: 50%; cursor: pointer; color: #fff; padding: 0;
-  background:
-    linear-gradient(140deg,
-      color-mix(in srgb, var(--accent) 92%, transparent) 0%,
-      color-mix(in srgb, var(--savings) 86%, transparent) 55%,
-      color-mix(in srgb, var(--income) 82%, transparent) 100%);
-  box-shadow:
-    0 10px 28px -6px color-mix(in srgb, var(--accent) 48%, transparent),
-    0 0 0 1px rgba(255, 255, 255, 0.35),
-    inset 0 1.5px 1px rgba(255, 255, 255, 0.5);
-  transition: color .15s ease, transform .1s ease;
+  border-radius: 50%; cursor: pointer; padding: 0;
+  background: #16181d;
+  color: #ffffff;
+  box-shadow: 0 10px 24px -10px rgba(0, 0, 0, 0.45);
+  transition: transform .12s ease, opacity .15s ease;
+}
+@media (prefers-color-scheme: dark) {
+  .nav-fab {
+    background: rgba(255, 255, 255, 0.92);
+    color: #0f1115;
+    box-shadow: 0 10px 28px -8px rgba(255, 255, 255, 0.25);
+  }
 }
 .nav-pill button:active, .nav-fab:active { transform: scale(0.92); }
 
@@ -1761,34 +1796,39 @@ header.top h1 {
 .chip-scroll > * { flex: 0 0 auto; scroll-snap-align: start; }
 
 .chip {
-  padding: 7px 16px;
-  border-radius: var(--radius-pill);
+  padding: 8px 16px;
+  border-radius: 999px;
   font-size: var(--fs-sm);
   font-weight: 600;
   cursor: pointer;
   color: var(--text-secondary);
-  background: var(--glass-specular), var(--glass-bg);
-  border: 1px solid var(--glass-border);
-  -webkit-backdrop-filter: var(--blur-bar);
-  backdrop-filter: var(--blur-bar);
-  box-shadow: var(--glass-rim);
-  transition: transform 0.12s ease, background 0.2s ease, color 0.2s ease;
+  background: rgba(255, 255, 255, 0.36);
+  border: none;
+  box-shadow: none;
+  transition: transform 0.12s ease, background 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
 }
-
+@media (prefers-color-scheme: dark) {
+  .chip {
+    background: rgba(255, 255, 255, 0.08);
+    color: rgba(245, 245, 247, 0.68);
+  }
+}
 .chip:hover {
-  transform: translateY(-1px);
   color: var(--text-primary);
 }
-
-/* Same clear-glass recipe as .tab-active — the label carries the accent colour,
-   the pill stays see-through glass rather than a solid fill. */
 .chip-active {
-  background: var(--glass-specular), color-mix(in srgb, var(--surface-1) 80%, transparent);
-  background-repeat: no-repeat;
-  color: var(--accent);
+  background: rgba(255, 255, 255, 0.90);
+  color: #111318;
   font-weight: 700;
-  border-color: var(--glass-border);
-  box-shadow: 0 3px 10px color-mix(in srgb, var(--accent) 16%, transparent), var(--glass-sheen), var(--glass-rim), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  border: none;
+  box-shadow: 0 6px 20px -8px rgba(0, 0, 0, 0.18), inset 0 1px 0 #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  .chip-active {
+    background: rgba(255, 255, 255, 0.22);
+    color: #ffffff;
+    box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.38);
+  }
 }
 
 .date-input {
@@ -1986,25 +2026,29 @@ input[type="date"]::-webkit-datetime-edit {
 /* Round close button, pinned top-right of a modal — always reachable */
 .modal-x {
   flex-shrink: 0;
-  width: 34px;
   height: 34px;
+  min-width: 34px;
+  padding: 0 12px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--expense);
-  background: var(--expense-soft);
-  color: var(--expense-ink);
-  font-size: var(--fs-md);
+  border-radius: 999px;
+  border: none;
+  background: rgba(255, 255, 255, 0.44);
+  color: var(--text-primary);
+  font-size: var(--fs-xs);
+  font-weight: 700;
   cursor: pointer;
   line-height: 1;
-  transition: background 0.15s ease, color 0.15s ease;
+  transition: opacity 0.15s ease;
 }
-
-.modal-x:hover {
-  background: var(--expense);
-  color: #fff;
+@media (prefers-color-scheme: dark) {
+  .modal-x {
+    background: rgba(255, 255, 255, 0.12);
+    color: var(--text-primary);
+  }
 }
+.modal-x:hover { opacity: 0.78; }
 
 /* The affirmative twin of .modal-x — same tinted-ring treatment and height, in the accent,
    but sized to its label. For an "add" action sitting in a sheet's toolbar. */

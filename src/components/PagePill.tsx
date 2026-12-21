@@ -4,7 +4,6 @@ import { useRouter } from 'next/navigation'
 import { nav, PAGES, type PageKey } from '@/lib/nav'
 import { hapticSelect } from '@/lib/haptics'
 
-// Top-center floating liquid-glass switcher (desktop).
 export default function PagePill({ current }: { current: PageKey }) {
   const router = useRouter()
   const idx = PAGES.findIndex((p) => p.key === current)
@@ -29,11 +28,6 @@ export default function PagePill({ current }: { current: PageKey }) {
             {p.label}
           </button>
         ))}
-      </div>
-      <div className="page-compact">
-        <button className="page-edge" onClick={() => go(idx - 1)} disabled={idx === 0} aria-label="Previous section" />
-        <span className="page-current" aria-live="polite">{PAGES[idx]?.mobileLabel ?? 'Home'}</span>
-        <button className="page-edge" onClick={() => go(idx + 1)} disabled={idx === PAGES.length - 1} aria-label="Next section" />
       </div>
     </div>
   )

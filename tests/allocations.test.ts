@@ -59,8 +59,12 @@ describe('allocations.generateMonthCycles', () => {
     const jan = generateMonthCycles('2027-01', STREAMS)
     const c1 = jan.find((c) => c.cycle_key === 'jean_c1')!
     assert.equal(c1.pay_date, '2026-12-31')
+    assert.equal(c1.short_label, 'AJ Pay · Dec 31')
     const h = jan.filter((c) => c.role === 'goals')
     assert.deepEqual(h.map((x) => x.pay_date), ['2027-01-07', '2027-01-21'])
+    assert.equal(h[0].short_label, 'HF Pay · Jan 7')
+    const ccb = jan.find((c) => c.role === 'ccb')!
+    assert.equal(ccb.short_label, 'CCB · Jan 20')
 
     const apr = generateMonthCycles('2027-04', STREAMS).filter((c) => c.role === 'goals')
     assert.equal(apr.length, 3)

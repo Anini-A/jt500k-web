@@ -130,13 +130,13 @@ export default function RegisteredRoomCard({ person }: { person: string }) {
   if (!loading && visible.length === 0) return null
 
   return (
-    <div className="card" style={{ marginTop: 16 }}>
+    <div className="vision-card" style={{ gap: 12 }}>
       {toastNode}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
-        <span className="hdr-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-          <ShieldCheck size={14} /> Contribution Room &amp; CESG
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+        <span style={{ fontSize: 'var(--fs-xs)', fontWeight: 600, color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <ShieldCheck size={14} /> Contribution Room &amp; RESP Cap
         </span>
-        <div style={{ display: 'inline-flex', gap: 2, background: 'var(--kpi-bg)', borderRadius: 'var(--radius-pill)', padding: 3, border: '1px solid var(--border)' }}>
+        <div className="liquid-seg">
           {[2026, 2027].map((y) => (
             <button key={y} onClick={() => { setYear(y); setEditingKey(null) }}
               style={{
@@ -170,7 +170,7 @@ export default function RegisteredRoomCard({ person }: { person: string }) {
             const isEditing = editingKey === key
 
             return (
-              <div key={key} style={{ padding: '10px 0', borderTop: '1px solid var(--border)' }}>
+              <div key={key} className="vision-row" style={{ display: 'grid', gap: 6 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
                     <span style={{ background: ot.bg, color: ot.fg, padding: '2px 8px', borderRadius: 'var(--radius-pill)', fontSize: 'var(--fs-2xs)', fontWeight: 700 }}>{s.owner}</span>

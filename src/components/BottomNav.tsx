@@ -2,20 +2,19 @@
 
 import { useState } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
-import { Home, CalendarCheck2, TrendingUp, History, Sparkles } from 'lucide-react'
+import { List, Wallet, Clock, Sparkles } from 'lucide-react'
 import { nav, type PageKey } from '@/lib/nav'
 import { getJSON } from '@/lib/fresh'
 import { hapticSelect } from '@/lib/haptics'
 import ChatWidget from './ChatWidget'
 
-const ITEMS: { key: PageKey; label: string; href: string; Icon: typeof Home }[] = [
-  { key: 'home', label: 'Home', href: '/', Icon: Home },
-  { key: 'payday', label: 'Payday', href: '/payday', Icon: CalendarCheck2 },
-  { key: 'wealth', label: 'Wealth', href: '/wealth', Icon: TrendingUp },
-  { key: 'history', label: 'History', href: '/history', Icon: History },
+const ITEMS: { key: PageKey; label: string; href: string; Icon: typeof List }[] = [
+  { key: 'allocate', label: 'Allocate', href: '/', Icon: List },
+  { key: 'balances', label: 'Balances', href: '/balances', Icon: Wallet },
+  { key: 'history', label: 'History', href: '/history', Icon: Clock },
 ]
 
-const PAGE_POS: Record<PageKey, number> = { home: 0, payday: 1, wealth: 2, history: 3 }
+const PAGE_POS: Record<PageKey, number> = { allocate: 0, balances: 1, history: 2 }
 
 export default function BottomNav() {
   const pathname = usePathname()
@@ -23,16 +22,14 @@ export default function BottomNav() {
   const [chatOpen, setChatOpen] = useState(false)
 
   const current: PageKey =
-    pathname === '/' ? 'home'
-      : pathname.startsWith('/payday') || pathname.startsWith('/dashboard') ? 'payday'
-      : pathname.startsWith('/wealth') ? 'wealth'
+    pathname.startsWith('/balances') || pathname.startsWith('/wealth') ? 'balances'
       : pathname.startsWith('/history') || pathname.startsWith('/transactions') ? 'history'
-      : 'home'
+      : 'allocate'
 
   const warm = (key: PageKey) => {
     if (key === current) return
-    if (key === 'payday' || key === 'home') getJSON('/api/allocations').catch(() => {})
-    if (key === 'wealth') { getJSON('/api/debts').catch(() => {}); getJSON('/api/networth').catch(() => {}) }
+    if (key === 'allocate') getJSON('/api/allocations').catch(() => {})
+    if (key === 'balances') { getJSON('/api/debts').catch(() => {}); getJSON('/api/sinking-funds').catch(() => {}) }
     if (key === 'history') getJSON('/api/data').catch(() => {})
   }
 
@@ -60,14 +57,14 @@ export default function BottomNav() {
                 aria-label={it.label}
                 aria-current={active ? 'page' : undefined}
               >
-                <Icon size={20} strokeWidth={active ? 2.4 : 1.9} />
+                <Icon size={19} strokeWidth={active ? 2.3 : 1.9} />
                 <span className="nav-label">{it.label}</span>
               </button>
             )
           })}
         </div>
         <button className="nav-fab" aria-label="Ask AI" title="Ask AI" onClick={() => setChatOpen(true)}>
-          <Sparkles size={21} />
+          <Sparkles size={20} />
         </button>
       </nav>
       {chatOpen && <ChatWidget onClose={() => setChatOpen(false)} />}
