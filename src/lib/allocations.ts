@@ -432,6 +432,32 @@ export function pickUpNextCycle(
   return unfunded[0] ?? ordered[0] ?? null
 }
 
+/**
+ * Pick the smart default month to open in Allocate:
+ * - Starts at max(todayMonth, startMonth) so once the calendar enters Feb 2027,
+ *   Feb 2027 opens automatically even if an old Jan cycle was skipped.
+ * - If every payday in that month is already funded (e.g. Jan 21 finished early,
+ *   ahead of Feb's first payday on Jan 29), automatically advances to the next
+ *   month that still has an open payday.
+ */
+export function pickActiveAllocationMonth(opts: {
+  todayMonth: string
+  streams: AllocationStream[]
+  fundedKeys: Set<string>
+  startMonth?: string
+}): string {
+  const floor = opts.startMonth || ALLOCATION_START_MONTH
+  let m = opts.todayMonth < floor ? floor : opts.todayMonth
+  for (let i = 0; i < 12; i++) {
+    const cycs = generateMonthCycles(m, opts.streams)
+    if (cycs.length === 0 || cycs.some((c) => !opts.fundedKeys.has(`${m}:${c.cycle_key}`))) {
+      return m
+    }
+    m = addMonthsYM(m, 1)
+  }
+  return m
+}
+
 function isSweepTransfer(t: TransferLine): boolean {
   return !!(t.is_sweep || t.is_overflow || t.rule === 'Debt snowball' || t.rule === 'Snowball target' || t.rule === 'Snowball payoff!' || t.rule === 'Final debt wiped out!' || t.rule === 'Debt rollover' || t.rule === 'Debt-free surplus' || t.rule === 'Goal sweep' || t.rule === 'Bonus 3rd paycheque surge')
 }

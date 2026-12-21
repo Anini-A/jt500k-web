@@ -9,6 +9,7 @@ import {
   addMonthsYM,
   computeMonthProposals,
   generateMonthCycles,
+  pickActiveAllocationMonth,
   pickUpNextCycle,
   projectDebtPayoff,
   round2,
@@ -94,10 +95,7 @@ export async function GET(req: NextRequest) {
 
     const todayISO = serverToday()
     const curMonth = serverMonth()
-    const defaultMonth = curMonth < ALLOCATION_START_MONTH ? ALLOCATION_START_MONTH : curMonth
     const monthParam = new URL(req.url).searchParams.get('month')
-    const month = monthParam && /^\d{4}-\d{2}$/.test(monthParam) ? monthParam : defaultMonth
-    const year = month.slice(0, 4)
     const phase: AllocationPhase = hh.allocation_phase === 'phase2' ? 'phase2' : 'phase1'
 
     const [streamsRes, itemsRes, runsRes, fundsRes, entriesRes, debts, tx2026] = await Promise.all([
@@ -119,6 +117,14 @@ export async function GET(req: NextRequest) {
     const allRuns = (runsRes.data ?? []).map(normalizeRun)
     const runsByKey = new Map(allRuns.map((r) => [`${r.month}:${r.cycle_key}`, r]))
     const fundedKeys = new Set(allRuns.filter((r) => r.status === 'funded').map((r) => `${r.month}:${r.cycle_key}`))
+    const defaultMonth = pickActiveAllocationMonth({
+      todayMonth: curMonth,
+      streams,
+      fundedKeys,
+      startMonth: ALLOCATION_START_MONTH,
+    })
+    const month = monthParam && /^\d{4}-\d{2}$/.test(monthParam) ? monthParam : defaultMonth
+    const year = month.slice(0, 4)
 
     // Build 2026 monthly category averages for quiet reality-check badges
     const catTotals2026 = new Map<string, number>()

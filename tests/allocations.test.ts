@@ -5,6 +5,7 @@ import {
   computeMonthProposals,
   computeRespLifetime,
   generateMonthCycles,
+  pickActiveAllocationMonth,
   pickUpNextCycle,
   projectDebtPayoff,
   round2,
@@ -99,6 +100,22 @@ describe('allocations.generateMonthCycles', () => {
 
     const upNext = pickUpNextCycle('2026-12-20', jan, new Set())
     assert.equal(upNext?.cycle_key, 'jean_c1')
+  })
+
+  it('pickActiveAllocationMonth stays on open Jan, advances early once Jan is fully funded, and rolls over on Feb 1', () => {
+    const jan = generateMonthCycles('2027-01', STREAMS)
+    const partialKeys = new Set(jan.slice(0, 4).map((c) => `2027-01:${c.cycle_key}`))
+    const allJanKeys = new Set(jan.map((c) => `2027-01:${c.cycle_key}`))
+
+    // Pre-launch Dec 2026 & open Jan 2027 stay on Jan 2027
+    assert.equal(pickActiveAllocationMonth({ todayMonth: '2026-12', streams: STREAMS, fundedKeys: new Set() }), '2027-01')
+    assert.equal(pickActiveAllocationMonth({ todayMonth: '2027-01', streams: STREAMS, fundedKeys: partialKeys }), '2027-01')
+
+    // All 5 Jan cycles funded while still in Jan (e.g. Jan 22 ahead of Jan 29 payday) -> jumps to Feb 2027!
+    assert.equal(pickActiveAllocationMonth({ todayMonth: '2027-01', streams: STREAMS, fundedKeys: allJanKeys }), '2027-02')
+
+    // Calendar reaches Feb 2027 -> opens Feb 2027 even if Jan only had 4 of 5 funded
+    assert.equal(pickActiveAllocationMonth({ todayMonth: '2027-02', streams: STREAMS, fundedKeys: partialKeys }), '2027-02')
   })
 })
 
