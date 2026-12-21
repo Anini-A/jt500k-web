@@ -5,6 +5,7 @@ import { Pencil, ShieldCheck } from 'lucide-react'
 import { ownerTint } from '@/lib/lanes'
 import { getJSON } from '@/lib/fresh'
 import { today } from '@/lib/date'
+import { usePrivacy } from '@/lib/privacy'
 import { useToast } from './Feedback'
 
 interface CesgInfo {
@@ -66,6 +67,7 @@ const inp: React.CSSProperties = {
 }
 
 export default function RegisteredRoomCard({ person, embedded = false }: { person: string; embedded?: boolean }) {
+  const { m } = usePrivacy()
   const curYear = Number(today().slice(0, 4))
   const [year, setYear] = useState(Math.max(curYear, 2027))
   const [slots, setSlots] = useState<RoomSlot[]>([])
@@ -87,9 +89,11 @@ export default function RegisteredRoomCard({ person, embedded = false }: { perso
     load()
     window.addEventListener('transaction-added', load)
     window.addEventListener('allocation-updated', load)
+    window.addEventListener('app-refresh', load)
     return () => {
       window.removeEventListener('transaction-added', load)
       window.removeEventListener('allocation-updated', load)
+      window.removeEventListener('app-refresh', load)
     }
   }, [load])
 
@@ -178,8 +182,8 @@ export default function RegisteredRoomCard({ person, embedded = false }: { perso
                     </button>
                   </div>
                   <div style={{ fontSize: 'var(--fs-sm)', fontVariantNumeric: 'tabular-nums', textAlign: 'right' }}>
-                    <b style={{ color: over ? 'var(--expense)' : 'var(--text-primary)' }}>{money(s.contributed)}</b>
-                    <span style={{ color: 'var(--text-muted)' }}> / {s.available_room > 0 ? money(s.available_room) : 'set room'}</span>
+                    <b style={{ color: over ? 'var(--expense)' : 'var(--text-primary)' }}>{m(money(s.contributed))}</b>
+                    <span style={{ color: 'var(--text-muted)' }}> / {s.available_room > 0 ? m(money(s.available_room)) : 'set room'}</span>
                   </div>
                 </div>
 
@@ -192,19 +196,19 @@ export default function RegisteredRoomCard({ person, embedded = false }: { perso
                 <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6, marginTop: 3, fontSize: 'var(--fs-2xs)', color: over ? 'var(--expense)' : near ? '#d97706' : 'var(--text-muted)' }}>
                   <span>
                     {s.available_room > 0
-                      ? (over ? `Over by ${money(-s.remaining)} — check CRA My Account` : `${money(s.remaining)} room left (${Math.round(s.pct)}%)`)
+                      ? (over ? `Over by ${m(money(-s.remaining))} — check CRA My Account` : `${m(money(s.remaining))} room left (${Math.round(s.pct)}%)`)
                       : (s.autoCategory ? `Auto-tracked from ${s.autoCategory} · tap pencil to set ${year} CRA room` : `Tap pencil to set ${year} CRA room & contributed`)}
                   </span>
                   {s.manualContributed != null && s.autoCategory && (
-                    <span style={{ color: 'var(--text-muted)' }}>manual override (app logs {money(s.autoContributed)})</span>
+                    <span style={{ color: 'var(--text-muted)' }}>manual override (app logs {m(money(s.autoContributed))})</span>
                   )}
                 </div>
 
                 {s.cesg && (
                   <div style={{ marginTop: 6, padding: '7px 10px', borderRadius: 'var(--radius-sm)', background: s.cesg.toMaxGrant === 0 ? 'var(--income-soft)' : 'var(--kpi-bg)', fontSize: 'var(--fs-2xs)', color: s.cesg.toMaxGrant === 0 ? 'var(--income-ink)' : 'var(--text-secondary)' }}>
                     {s.cesg.toMaxGrant === 0
-                      ? `✓ Full ${money(s.cesg.maxGrant)} CESG grant unlocked for ${year}`
-                      : `CESG 20% match: ${money(s.cesg.estimatedGrant)} / ${money(s.cesg.maxGrant)} — ${money(s.cesg.toMaxGrant)} more to max`}
+                      ? `✓ Full ${m(money(s.cesg.maxGrant))} CESG grant unlocked for ${year}`
+                      : `CESG 20% match: ${m(money(s.cesg.estimatedGrant))} / ${m(money(s.cesg.maxGrant))} — ${m(money(s.cesg.toMaxGrant))} more to max`}
                   </div>
                 )}
 
@@ -215,7 +219,7 @@ export default function RegisteredRoomCard({ person, embedded = false }: { perso
                         $50K Lifetime RESP Cap
                       </span>
                       <span style={{ fontWeight: 700, color: 'var(--accent)' }}>
-                        {money(s.lifetime.lifetime_contributed)} / {money(s.lifetime.lifetime_limit)}
+                        {m(money(s.lifetime.lifetime_contributed))} / {m(money(s.lifetime.lifetime_limit))}
                       </span>
                     </div>
                     <div className="vision-bar-track" style={{ height: 6 }}>
@@ -223,7 +227,7 @@ export default function RegisteredRoomCard({ person, embedded = false }: { perso
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--fs-2xs)', color: 'var(--text-muted)', flexWrap: 'wrap', gap: 4 }}>
                       <span>
-                        Unmatched cushion: <b style={{ color: s.lifetime.unmatched_remaining < 3000 ? 'var(--warning-ink)' : 'var(--text-secondary)' }}>{money(s.lifetime.unmatched_used)}</b> / {money(s.lifetime.max_unmatched_cushion)}
+                        Unmatched cushion: <b style={{ color: s.lifetime.unmatched_remaining < 3000 ? 'var(--warning-ink)' : 'var(--text-secondary)' }}>{m(money(s.lifetime.unmatched_used))}</b> / {m(money(s.lifetime.max_unmatched_cushion))}
                       </span>
                       {s.lifetime.dial_back_year && (
                         <span style={{ color: 'var(--warning-ink)', fontWeight: 600 }}>

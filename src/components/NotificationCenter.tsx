@@ -1,19 +1,18 @@
 'use client'
 
 import { useEffect, useState, useCallback } from 'react'
-import { useLockScroll } from '@/lib/lockScroll'
 import { createPortal } from 'react-dom'
 import { Bell, CheckCircle2 } from 'lucide-react'
+import { useLockScroll } from '@/lib/lockScroll'
 import { getJSON } from '@/lib/fresh'
 
 interface Notif { id: string; icon: string; title: string; detail: string; severity: 'info' | 'warn'; kind: 'action' | 'info'; dismissible: boolean }
 
-// Top-left bell + a dedicated notification center panel. Replaces the on-Home
-// alerts card: alerts now live in one organized place reachable from every page.
+// Top-left bell + dedicated allocation-era notification sheet reachable from every page.
 export default function NotificationBell() {
   const [items, setItems] = useState<Notif[] | null>(null)
   const [open, setOpen] = useState(false)
-  useLockScroll(open) // the page behind a sheet stays put
+  useLockScroll(open)
   const [tab, setTab] = useState<'action' | 'info'>('action')
 
   const load = useCallback(() => {
@@ -22,8 +21,15 @@ export default function NotificationBell() {
   useEffect(() => {
     load()
     window.addEventListener('transaction-added', load)
+    window.addEventListener('allocation-updated', load)
+    window.addEventListener('app-refresh', load)
     window.addEventListener('drafts-changed', load)
-    return () => { window.removeEventListener('transaction-added', load); window.removeEventListener('drafts-changed', load) }
+    return () => {
+      window.removeEventListener('transaction-added', load)
+      window.removeEventListener('allocation-updated', load)
+      window.removeEventListener('app-refresh', load)
+      window.removeEventListener('drafts-changed', load)
+    }
   }, [load])
 
   const shown = items || []
@@ -43,21 +49,65 @@ export default function NotificationBell() {
 
   return (
     <>
-      <button onClick={() => { setTab(actions.length ? 'action' : 'info'); setOpen(true) }} aria-label={total ? `${total} alerts` : 'Alerts'} title="Alerts"
+      <button
+        onClick={() => { setTab(actions.length ? 'action' : 'info'); setOpen(true) }}
+        aria-label={actions.length ? `${actions.length} actions needed` : infos.length ? `${infos.length} updates` : 'Alerts'}
+        title="Alerts"
         className="icon-pill"
-        style={{ position: 'relative', overflow: 'visible' }}>
+        style={{ position: 'relative', overflow: 'visible' }}
+      >
         <Bell size={18} style={{ position: 'relative', zIndex: 1 }} />
-        {total > 0 && (
-          <span style={{ position: 'absolute', top: -4, right: -4, height: 18, minWidth: 18, boxSizing: 'border-box', padding: '0 5px', borderRadius: 'var(--radius-pill)', fontSize: 'var(--fs-2xs)', fontWeight: 700, lineHeight: '14px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: '#fff', background: urgent ? 'var(--expense)' : 'var(--accent)', border: '2px solid var(--page-plane)', zIndex: 2 }}>{total > 99 ? '99+' : total}</span>
-        )}
+        {actions.length > 0 ? (
+          <span
+            style={{
+              position: 'absolute',
+              top: -4,
+              right: -4,
+              height: 18,
+              minWidth: 18,
+              boxSizing: 'border-box',
+              padding: '0 5px',
+              borderRadius: 'var(--radius-pill)',
+              fontSize: 'var(--fs-2xs)',
+              fontWeight: 700,
+              lineHeight: '14px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              color: '#fff',
+              background: urgent ? 'var(--expense)' : 'var(--accent)',
+              border: '2px solid var(--page-plane)',
+              zIndex: 2,
+            }}
+          >
+            {actions.length > 99 ? '99+' : actions.length}
+          </span>
+        ) : infos.length > 0 ? (
+          <span
+            aria-hidden
+            style={{
+              position: 'absolute',
+              top: 1,
+              right: 2,
+              width: 9,
+              height: 9,
+              borderRadius: '50%',
+              background: 'var(--accent)',
+              border: '1.5px solid var(--page-plane)',
+              zIndex: 2,
+            }}
+          />
+        ) : null}
       </button>
 
       {open && createPortal(
         <div className="modal-backdrop" onClick={() => setOpen(false)}>
           <div className="modal-card modal-tall glass" style={{ width: 'min(560px, 100%)' }} onClick={(e) => e.stopPropagation()}>
             <div style={{ flexShrink: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-              <h2 style={{ margin: 0, fontSize: 'var(--fs-title)', display: 'flex', alignItems: 'center', gap: 8 }}><Bell size={18} /> Alerts{total ? <span style={{ fontSize: 'var(--fs-sm)', fontWeight: 600, color: 'var(--text-muted)' }}>· {total}</span> : null}</h2>
-              <button className="modal-x" aria-label="Close" onClick={() => setOpen(false)}>✕</button>
+              <h2 style={{ margin: 0, fontSize: 'var(--fs-title)', display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Bell size={18} /> Alerts{total ? <span style={{ fontSize: 'var(--fs-sm)', fontWeight: 600, color: 'var(--text-muted)' }}>· {total}</span> : null}
+              </h2>
+              <button className="modal-x" aria-label="Close" onClick={() => setOpen(false)}>Done</button>
             </div>
 
             {items === null ? (
@@ -70,15 +120,14 @@ export default function NotificationBell() {
               </div>
             ) : (
               <>
-                {/* segmented toggle — Needs action / Good to know */}
                 <div style={{ flexShrink: 0, display: 'flex', gap: 3, background: 'var(--kpi-bg)', borderRadius: 'var(--radius-pill)', padding: 3, marginBottom: 14 }}>
                   <TabPill active={tab === 'action'} onClick={() => setTab('action')} label="Needs action" count={actions.length} hot={actions.some((n) => n.severity === 'warn')} />
                   <TabPill active={tab === 'info'} onClick={() => setTab('info')} label="Good to know" count={infos.length} />
                 </div>
 
-                <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div className="modal-scroll-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                   {tab === 'action' ? (
-                    actions.length === 0 ? <Empty label="Nothing needs action" />
+                    actions.length === 0 ? <Empty label="Nothing needs action right now" />
                       : actions.map((n) => <Item key={n.id} n={n} onDismiss={n.dismissible ? () => dismiss(n.id) : undefined} skip={n.dismissible} />)
                   ) : (
                     infos.length === 0 ? <Empty label="Nothing here right now" /> : (
@@ -122,11 +171,11 @@ function Item({ n, onDismiss, skip }: { n: Notif; onDismiss?: () => void; skip?:
       <span style={{ width: 7, height: 7, borderRadius: '50%', background: dot, flexShrink: 0, marginTop: 6 }} />
       <div style={{ minWidth: 0, flex: 1 }}>
         <div style={{ fontWeight: 600, fontSize: 'var(--fs-base)' }}>{n.title}</div>
-        <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-secondary)', marginTop: 2, overflowWrap: 'anywhere' }}>{n.detail}</div>
+        <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-secondary)', marginTop: 2, overflowWrap: 'anywhere', lineHeight: 1.45 }}>{n.detail}</div>
       </div>
       {onDismiss ? (
         skip ? (
-          <button onClick={onDismiss} title="Skip this month" style={{ flexShrink: 0, border: 'none', background: 'transparent', color: 'var(--text-muted)', cursor: 'pointer', fontSize: 'var(--fs-xs)', fontWeight: 600, padding: 0, whiteSpace: 'nowrap' }}>Skip</button>
+          <button onClick={onDismiss} title="Dismiss" style={{ flexShrink: 0, border: 'none', background: 'transparent', color: 'var(--text-muted)', cursor: 'pointer', fontSize: 'var(--fs-xs)', fontWeight: 600, padding: 0, whiteSpace: 'nowrap' }}>Dismiss</button>
         ) : (
           <button onClick={onDismiss} aria-label="Dismiss" title="Dismiss" style={{ flexShrink: 0, border: 'none', background: 'transparent', color: 'var(--text-muted)', cursor: 'pointer', fontSize: 'var(--fs-base)', padding: 0, lineHeight: 1 }}>✕</button>
         )

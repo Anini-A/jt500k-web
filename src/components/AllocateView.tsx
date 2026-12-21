@@ -8,6 +8,7 @@ import { hapticSelect, hapticSuccess, hapticTap } from '@/lib/haptics'
 import { buildAllocationMoment, emitMoment } from '@/lib/moments'
 import { useConfirm, useToast } from './Feedback'
 import { useLockScroll } from '@/lib/lockScroll'
+import { usePrivacy } from '@/lib/privacy'
 import {
   ALL_PLAN_BUCKETS,
   DEFAULT_LEFTOVER_MODE,
@@ -55,6 +56,7 @@ interface AllocResponse {
 }
 
 export default function AllocateView() {
+  const { m } = usePrivacy()
   const cachedInitial = useMemo(() => cachedValue<AllocResponse>('/api/allocations'), [])
   const [month, setMonth] = useState<string>(() => cachedInitial?.month ?? '2027-01')
   const [explicitMonth, setExplicitMonth] = useState<string | null>(null)
@@ -119,7 +121,11 @@ export default function AllocateView() {
   useEffect(() => {
     const onRefresh = () => load(month)
     window.addEventListener('allocation-updated', onRefresh)
-    return () => window.removeEventListener('allocation-updated', onRefresh)
+    window.addEventListener('app-refresh', onRefresh)
+    return () => {
+      window.removeEventListener('allocation-updated', onRefresh)
+      window.removeEventListener('app-refresh', onRefresh)
+    }
   }, [load, month])
 
   const activeCycleView = useMemo(() => {
@@ -526,7 +532,7 @@ export default function AllocateView() {
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
           <b style={{ fontSize: 'var(--fs-sm)', color: isAutoSweep ? 'var(--text-muted)' : undefined }}>
-            {isAutoSweep ? 'Auto' : money(it.monthly_amount)}
+            {isAutoSweep ? 'Auto' : m(money(it.monthly_amount))}
           </b>
           <button
             type="button"
@@ -622,6 +628,7 @@ export default function AllocateView() {
             <input
               type="number"
               step="0.01"
+              className="privacy-input"
               disabled={isFundedLocked}
               value={depositInput}
               onChange={(e) => setDepositInput(e.target.value)}
@@ -645,7 +652,7 @@ export default function AllocateView() {
 
         {proposal.shortfall > 0 && (
           <div className="vision-row" style={{ background: 'var(--warning-soft)', color: 'var(--warning-ink)', fontSize: 'var(--fs-xs)', fontWeight: 600 }}>
-            Short by {money(proposal.shortfall)} — enter leftover balances or trim a flexible bucket.
+            Short by {m(money(proposal.shortfall))} — enter leftover balances or trim a flexible bucket.
           </div>
         )}
 
@@ -660,7 +667,7 @@ export default function AllocateView() {
             <span>Transfers</span>
             <span style={{ fontWeight: 600, color: allChecked ? 'var(--accent)' : 'var(--text-muted)' }}>
               {checkedBuckets.size} of {proposal.buckets.length} checked
-              {checkedBuckets.size > 0 && !allChecked ? ` · ${money(checkedSum)}` : ''}
+              {checkedBuckets.size > 0 && !allChecked ? ` · ${m(money(checkedSum))}` : ''}
             </span>
           </div>
         )}
@@ -732,27 +739,28 @@ export default function AllocateView() {
                     {/* Quiet inline status badges for leftover cash / boosted sweep */}
                     {b.saved_to_goal && b.saved_to_goal > 0 ? (
                       <span style={{ fontSize: 'var(--fs-2xs)', color: 'var(--accent)', fontWeight: 600 }}>
-                        Sent {money(b.saved_to_goal)} less → +{money(b.saved_to_goal)} to {data.phase === 'phase1' ? 'debt' : 'HISA'}
+                        Sent {m(money(b.saved_to_goal))} less → +{m(money(b.saved_to_goal))} to {data.phase === 'phase1' ? 'debt' : 'HISA'}
                       </span>
                     ) : b.leftover_amount && b.leftover_amount > 0 && b.leftover_mode === 'roll_over' ? (
                       <span style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text-muted)', fontWeight: 500 }}>
-                        {money(b.available_in_account ?? b.amount)} in account
+                        {m(money(b.available_in_account ?? b.amount))} in account
                       </span>
                     ) : isSweep && b.sweep_delta && Math.abs(b.sweep_delta) >= 0.01 ? (
                       <span style={{ fontSize: 'var(--fs-2xs)', color: b.sweep_delta > 0 ? 'var(--accent)' : 'var(--text-muted)', fontWeight: 600 }}>
-                        {b.sweep_delta > 0 ? `+${money(b.sweep_delta)} boosted` : `${money(b.sweep_delta)} adjusted`}
+                        {b.sweep_delta > 0 ? `+${m(money(b.sweep_delta))} boosted` : `${m(money(b.sweep_delta))} adjusted`}
                       </span>
                     ) : null}
                   </button>
 
                   {isFundedLocked || isSweep ? (
                     <span style={{ fontSize: 'var(--fs-base)', fontWeight: 700, flexShrink: 0 }}>
-                      {money(b.amount)}
+                      {m(money(b.amount))}
                     </span>
                   ) : (
                     <input
                       type="number"
                       step="0.01"
+                      className="privacy-input"
                       value={valStr}
                       onChange={(e) => setBucketOverrides((prev) => ({ ...prev, [b.bucket]: e.target.value }))}
                       aria-label={`Amount for ${b.bucket}`}
@@ -837,8 +845,8 @@ export default function AllocateView() {
                             </div>
                             <div style={{ fontSize: 'var(--fs-2xs)', color: loMode === 'top_up' ? 'var(--accent)' : 'var(--text-muted)', lineHeight: 1.4 }}>
                               {loMode === 'top_up'
-                                ? `Send only ${money(b.amount)} (refills back to ${money(b.planned_amount ?? b.amount)}) · extra +${money(b.saved_to_goal ?? 0)} goes straight to ${data.phase === 'phase1' ? 'debt' : 'HISA'}.`
-                                : `Still send ${money(b.amount)} · gives you ${money(b.available_in_account ?? b.amount)} total in ${b.bucket}.`}
+                                ? `Send only ${m(money(b.amount))} (refills back to ${m(money(b.planned_amount ?? b.amount))}) · extra +${m(money(b.saved_to_goal ?? 0))} goes straight to ${data.phase === 'phase1' ? 'debt' : 'HISA'}.`
+                                : `Still send ${m(money(b.amount))} · gives you ${m(money(b.available_in_account ?? b.amount))} total in ${b.bucket}.`}
                             </div>
                           </div>
                         )}
@@ -854,7 +862,7 @@ export default function AllocateView() {
                             {it.due_day ? ` · Day ${it.due_day}` : ''}
                             {it.wipes_out_debt ? ' · paid off ✓' : ''}
                           </span>
-                          <span style={{ fontWeight: 600, color: 'var(--text-secondary)', flexShrink: 0 }}>{money(it.amount)}</span>
+                          <span style={{ fontWeight: 600, color: 'var(--text-secondary)', flexShrink: 0 }}>{m(money(it.amount))}</span>
                         </div>
                       ))}
                     </div>
@@ -896,7 +904,7 @@ export default function AllocateView() {
         ) : !allChecked ? (
           <div style={{ display: 'grid', gap: 8 }}>
             <button className="vision-cta" disabled={busy} onClick={() => saveAllocation('partial_draft')} style={{ width: '100%' }}>
-              {busy ? 'Saving…' : `Save ${checkedBuckets.size} of ${proposal.buckets.length} Allocated (${money(checkedSum)}) ✓`}
+              {busy ? 'Saving…' : `Save ${checkedBuckets.size} of ${proposal.buckets.length} Allocated (${m(money(checkedSum))}) ✓`}
             </button>
             <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
               <button className="vision-pill" disabled={busy} onClick={() => saveAllocation('close_partial')} style={{ fontSize: 'var(--fs-xs)' }}>
@@ -972,7 +980,7 @@ export default function AllocateView() {
               </button>
             </div>
 
-            <div style={{ flex: 1, overflowY: 'auto', display: 'grid', gap: 12, paddingBottom: 10, alignContent: 'start' }}>
+            <div className="modal-scroll-body" style={{ display: 'grid', gap: 12, alignContent: 'start' }}>
               {editingItem === 'new' && (
                 <InlinePlanForm
                   key="new"
@@ -994,7 +1002,7 @@ export default function AllocateView() {
                     <div key={g.name} className="vision-card" style={{ padding: 14, gap: 8 }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                         <span style={{ fontSize: 'var(--fs-sm)', fontWeight: 700 }}>{g.name}</span>
-                        <span style={{ fontSize: 'var(--fs-xs)', fontWeight: 700, color: 'var(--accent)' }}>{money(g.total)}/mo</span>
+                        <span style={{ fontSize: 'var(--fs-xs)', fontWeight: 700, color: 'var(--accent)' }}>{m(money(g.total))}/mo</span>
                       </div>
                       <div style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text-muted)' }}>{g.caption}</div>
                       <div style={{ display: 'grid', gap: 6 }}>

@@ -2,7 +2,6 @@ import type { Metadata, Viewport } from 'next'
 import { Manrope } from 'next/font/google'
 import { Analytics } from '@vercel/analytics/next'
 import BottomNav from '@/components/BottomNav'
-import PullToRefresh from '@/components/PullToRefresh'
 import MomentBanner from '@/components/MomentBanner'
 import CapacitorInit from '@/components/CapacitorInit'
 import './globals.css'
@@ -43,7 +42,6 @@ export default function RootLayout({
   return (
     <html lang="en" className={manrope.variable}>
       <body>
-        <PullToRefresh />
         {children}
         <MomentBanner />
         <BottomNav />

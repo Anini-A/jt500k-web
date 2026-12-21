@@ -10,11 +10,12 @@ interface Props {
   onLongPress?: () => void
   accent?: boolean
   external?: boolean
+  disabled?: boolean
 }
 
 // Fixed circular glass icon button. The label is hidden (see globals.css) and
 // surfaced as a native tooltip via title + aria-label — clean on web and mobile.
-export default function IconPill({ icon, label, href, onClick, onLongPress, accent, external }: Props) {
+export default function IconPill({ icon, label, href, onClick, onLongPress, accent, external, disabled }: Props) {
   const className = `icon-pill${accent ? ' accent' : ''}`
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const fired = useRef(false)
@@ -40,5 +41,17 @@ export default function IconPill({ icon, label, href, onClick, onLongPress, acce
       </a>
     )
   }
-  return <button className={className} onClick={() => { if (fired.current) { fired.current = false; return } onClick?.() }} aria-label={label} title={label} {...lp}>{inner}</button>
+  return (
+    <button
+      className={className}
+      disabled={disabled}
+      style={disabled ? { opacity: 0.6, cursor: 'default' } : undefined}
+      onClick={() => { if (fired.current) { fired.current = false; return } onClick?.() }}
+      aria-label={label}
+      title={label}
+      {...lp}
+    >
+      {inner}
+    </button>
+  )
 }

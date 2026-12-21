@@ -6,6 +6,7 @@ import { ChevronRight, RotateCw } from 'lucide-react'
 import { getJSON, cachedValue } from '@/lib/fresh'
 import { today } from '@/lib/date'
 import { useLockScroll } from '@/lib/lockScroll'
+import { usePrivacy } from '@/lib/privacy'
 import { useCountUp } from '@/lib/useCountUp'
 
 interface NW {
@@ -34,6 +35,7 @@ const money0 = (n: number) =>
 const shortGoal = (n: number) => (n >= 1000 ? `$${Math.round(n / 1000)}K` : `$${Math.round(n)}`)
 
 export default function NetWorthCard() {
+  const { m } = usePrivacy()
   const [nwData, setNwData] = useState<NW | null>(() => cachedValue<NW>('/api/networth'))
   const [goal, setGoal] = useState(500000)
   const [monthlyPace, setMonthlyPace] = useState(4500)
@@ -65,9 +67,11 @@ export default function NetWorthCard() {
     load()
     window.addEventListener('allocation-updated', load)
     window.addEventListener('transaction-added', load)
+    window.addEventListener('app-refresh', load)
     return () => {
       window.removeEventListener('allocation-updated', load)
       window.removeEventListener('transaction-added', load)
+      window.removeEventListener('app-refresh', load)
     }
   }, [load])
 
@@ -124,10 +128,10 @@ export default function NetWorthCard() {
   })()
 
   const basisSubtitle = basis === 'liquid'
-    ? `Excludes ${money0(nwData?.optionsValue || 0)} employer stock options`
+    ? `Excludes ${m(money0(nwData?.optionsValue || 0))} employer stock options`
     : basis === 'home'
       ? nwData?.homeEquity != null
-        ? `Includes ${nwData.homeEquity >= 0 ? '+' : '−'}${money0(Math.abs(nwData.homeEquity))} home equity`
+        ? `Includes ${m(`${nwData.homeEquity >= 0 ? '+' : '−'}${money0(Math.abs(nwData.homeEquity))}`)} home equity`
         : 'Add valuation in Settings to include home equity'
       : 'Investments + Stock Options − Debt'
 
@@ -148,7 +152,7 @@ export default function NetWorthCard() {
         </div>
 
         <div style={{ fontSize: 'var(--fs-hero)', fontWeight: 700, letterSpacing: '-0.03em', marginTop: 4, lineHeight: 1.1 }}>
-          {nwData ? money0(headlineValue) : <span className="skeleton" style={{ width: 180, height: '0.9em' }} />}
+          {nwData ? m(money0(headlineValue)) : <span className="skeleton" style={{ width: 180, height: '0.9em' }} />}
         </div>
 
         <div className="vision-bar-track" style={{ marginTop: 14, width: '100%' }}>
@@ -173,7 +177,7 @@ export default function NetWorthCard() {
             </div>
 
             <div style={{ fontSize: 'var(--fs-hero)', fontWeight: 700, letterSpacing: '-0.03em' }}>
-              {money0(activeValue)}
+              {m(money0(activeValue))}
             </div>
             <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', marginTop: 4, marginBottom: 18 }}>
               {basisSubtitle}
@@ -182,15 +186,15 @@ export default function NetWorthCard() {
             <div style={{ display: 'grid', gap: 10 }}>
               <div className="vision-row" style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--fs-base)' }}>
                 <span style={{ color: 'var(--text-secondary)' }}>Investments</span>
-                <b>{money0(nwData.holdingsValue)}</b>
+                <b>{m(money0(nwData.holdingsValue))}</b>
               </div>
               <div className="vision-row" style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--fs-base)' }}>
                 <span style={{ color: 'var(--text-secondary)' }}>Stock Options &amp; Other</span>
-                <b>{money0(nwData.cashValue)}</b>
+                <b>{m(money0(nwData.cashValue))}</b>
               </div>
               <div className="vision-row" style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--fs-base)' }}>
                 <span style={{ color: 'var(--text-secondary)' }}>Remaining Debt</span>
-                <b style={{ color: 'var(--expense-ink)' }}>−{money0(nwData.debts)}</b>
+                <b style={{ color: 'var(--expense-ink)' }}>{m(`−${money0(nwData.debts)}`)}</b>
               </div>
               <div className="vision-row" style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--fs-base)' }}>
                 <span style={{ color: 'var(--text-secondary)' }}>Goal ({shortGoal(goal)})</span>

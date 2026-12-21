@@ -457,9 +457,10 @@ button:focus:not(:focus-visible), a:focus:not(:focus-visible) { outline: none; }
 @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }
 
-/* On touch devices pull-to-refresh already updates investments — hide the redundant icon. */
-@media (hover: none) and (pointer: coarse) {
-  .nw-refresh { display: none; }
+/* Privacy mask: softly blur unfocused numeric inputs when balances are hidden */
+html[data-hide-balances="1"] .privacy-input:not(:focus) {
+  filter: blur(8px);
+  transition: filter 0.18s ease;
 }
 
 /* tactile press feedback */
@@ -530,17 +531,23 @@ a:hover {
 
 /* Header bar — same rounded-card radius as the rest of the site, gently tinted
    so it reads as the nav surface rather than just another card. */
+/* Floating sticky header — cards scroll smoothly underneath the frosted pills. */
 header.top {
+  position: sticky;
+  top: calc(10px + env(safe-area-inset-top, 0px));
+  z-index: 80;
+  pointer-events: none;
   display: grid;
   grid-template-columns: auto 1fr auto; /* brand · centered pill · actions */
   align-items: center;
   gap: 12px;
-  margin-bottom: 24px;
-  padding: 12px 0;
+  margin-bottom: 20px;
+  padding: 6px 0;
   background: transparent;
   border: none;
   box-shadow: none;
 }
+header.top > * { pointer-events: auto; }
 /* Both action pills sit flush at the wrap edge. The right gear is a circle meeting
    the crisp card / goal-pill right edge, so its curve reads as slightly inset — a
    small outward nudge sits its body on that edge line. (The left bell neighbours the
@@ -1649,7 +1656,21 @@ header.top h1 {
    fixes the same "whole card scrolls as one block" issue on desktop. A plain .modal-card
    (Settings, Alerts short lists) stays ordinary block flow on every viewport — giving it
    flex column too was a regression that changed how those sheets size themselves. */
-.modal-card.modal-tall { display: flex; flex-direction: column; }
+.modal-card.modal-tall {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  max-height: min(88dvh, 760px);
+}
+.modal-scroll-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  touch-action: pan-y;
+  padding-bottom: 10px;
+}
 /* liquid-glass: specular top highlight + inner light rim on the modal shell */
 /* A sheet sits on the site's own plane rather than a translucent grey. Two reasons:
    cards inside it (--surface-1) then read against exactly the background they do on the
@@ -1687,8 +1708,8 @@ header.top h1 {
     animation: sheetIn 0.3s cubic-bezier(0.2, 0.9, 0.3, 1);
   }
   .modal-card.glass::before { border-radius: var(--radius-2xl) 22px 0 0; }
-  /* a "tall" sheet fills to the top (like Settings) even when its content is short */
-  .modal-card.modal-tall { height: calc(92dvh - 38px); display: flex; flex-direction: column; }
+  /* a "tall" sheet scrolls smoothly inside its inner body without overflowing the screen */
+  .modal-card.modal-tall { height: auto; max-height: calc(92dvh - 24px); display: flex; flex-direction: column; overflow: hidden; }
   /* grab handle at the top of the sheet */
   .modal-card::after {
     content: ''; position: absolute; top: 8px; left: 50%; transform: translateX(-50%);
@@ -2329,6 +2350,10 @@ input[type="date"]::-webkit-datetime-edit {
      No horizontal padding: with the bar invisible, its buttons should sit flush
      with the page edge, same as the cards below (which have no header of their own). */
   header.top {
+    position: sticky;
+    top: calc(8px + env(safe-area-inset-top, 0px));
+    z-index: 80;
+    pointer-events: none;
     padding: 4px 0 8px;
     gap: 8px;
     border-radius: 0;

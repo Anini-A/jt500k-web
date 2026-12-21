@@ -12,6 +12,7 @@ import { getJSON } from '@/lib/fresh'
 import { today } from '@/lib/date'
 import { monthShortLabel } from '@/lib/allocations'
 import { useLockScroll } from '@/lib/lockScroll'
+import { usePrivacy } from '@/lib/privacy'
 import { hapticSuccess, hapticTap } from '@/lib/haptics'
 import { cleanDebtLabel, emitMoment, pickCelebrationIdea } from '@/lib/moments'
 
@@ -45,6 +46,7 @@ interface RoomSummarySlot {
 type DetailSheet = 'debt' | 'reserves' | 'room' | 'investments' | null
 
 export default function BalancesPage() {
+  const { m } = usePrivacy()
   const [debts, setDebts] = useState<Debt[]>([])
   const [payoffMap, setPayoffMap] = useState<Record<string, string>>({})
   const [debtFreeMonth, setDebtFreeMonth] = useState<string | null>(null)
@@ -106,9 +108,11 @@ export default function BalancesPage() {
     load()
     window.addEventListener('allocation-updated', load)
     window.addEventListener('transaction-added', load)
+    window.addEventListener('app-refresh', load)
     return () => {
       window.removeEventListener('allocation-updated', load)
       window.removeEventListener('transaction-added', load)
+      window.removeEventListener('app-refresh', load)
     }
   }, [load])
 
@@ -381,7 +385,7 @@ export default function BalancesPage() {
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
               <div style={{ fontSize: 'var(--fs-card)', fontWeight: 700, letterSpacing: '-0.03em' }}>
-                {loading ? '—' : money0(totalDebtRemaining)}{' '}
+                {loading ? '—' : m(money0(totalDebtRemaining))}{' '}
                 <span style={{ fontSize: 'var(--fs-xs)', fontWeight: 500, color: 'var(--text-muted)' }}>left</span>
               </div>
               <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', fontWeight: 600 }}>{debtPct}% paid</span>
@@ -391,7 +395,7 @@ export default function BalancesPage() {
             </div>
             <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {activeDebts.length > 0
-                ? `${activeDebts.length} active · next: ${cleanDebtLabel(activeDebts[0].name)} (${money0(activeDebts[0].remaining)})`
+                ? `${activeDebts.length} active · next: ${cleanDebtLabel(activeDebts[0].name)} (${m(money0(activeDebts[0].remaining))})`
                 : 'All non-mortgage debt cleared'}
             </div>
           </button>
@@ -411,9 +415,9 @@ export default function BalancesPage() {
               </span>
             </div>
             <div style={{ fontSize: 'var(--fs-card)', fontWeight: 700, letterSpacing: '-0.03em' }}>
-              {loading ? '—' : money0(totalReserveSaved)}{' '}
+              {loading ? '—' : m(money0(totalReserveSaved))}{' '}
               <span style={{ fontSize: 'var(--fs-xs)', fontWeight: 500, color: 'var(--text-muted)' }}>
-                / {money0(totalReserveTarget)}
+                / {m(money0(totalReserveTarget))}
               </span>
             </div>
             <div className="vision-bar-track" style={{ height: 6 }}>
@@ -440,9 +444,9 @@ export default function BalancesPage() {
             </div>
             <div style={{ fontSize: 'var(--fs-card)', fontWeight: 700, letterSpacing: '-0.03em' }}>
               <span style={{ fontSize: 'var(--fs-sm)', fontWeight: 600, color: 'var(--text-secondary)', marginRight: 6 }}>Noah RESP</span>
-              {loading ? '—' : money0(lifetimeContributed)}{' '}
+              {loading ? '—' : m(money0(lifetimeContributed))}{' '}
               <span style={{ fontSize: 'var(--fs-xs)', fontWeight: 500, color: 'var(--text-muted)' }}>
-                / {lifetimeLimit === 50000 ? '$50K' : money0(lifetimeLimit)}
+                / {lifetimeLimit === 50000 ? '$50K' : m(money0(lifetimeLimit))}
               </span>
             </div>
             <div className="vision-bar-track" style={{ height: 6 }}>
@@ -468,10 +472,10 @@ export default function BalancesPage() {
               </span>
             </div>
             <div style={{ fontSize: 'var(--fs-card)', fontWeight: 700, letterSpacing: '-0.03em' }}>
-              {loading ? '—' : money0(totalInvestments)}
+              {loading ? '—' : m(money0(totalInvestments))}
             </div>
             <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>
-              {money0(totalHoldings)} portfolio · {money0(totalAssets)} options &amp; assets
+              {m(money0(totalHoldings))} portfolio · {m(money0(totalAssets))} options &amp; assets
             </div>
           </button>
         </div>
@@ -485,11 +489,11 @@ export default function BalancesPage() {
                 <button className="modal-x" onClick={() => setActiveSheet(null)}>Done</button>
               </div>
 
-              <div style={{ flex: 1, overflowY: 'auto', display: 'grid', gap: 12, alignContent: 'start', paddingBottom: 10 }}>
+              <div className="modal-scroll-body" style={{ display: 'grid', gap: 12, alignContent: 'start' }}>
                 <div className="vision-row" style={{ display: 'grid', gap: 8 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                     <span style={{ fontSize: 'var(--fs-lg)', fontWeight: 700 }}>
-                      {money0(totalDebtRemaining)} <span style={{ fontSize: 'var(--fs-xs)', fontWeight: 500, color: 'var(--text-muted)' }}>left</span>
+                      {m(money0(totalDebtRemaining))} <span style={{ fontSize: 'var(--fs-xs)', fontWeight: 500, color: 'var(--text-muted)' }}>left</span>
                     </span>
                     <span className="liquid-badge income">
                       {totalDebtRemaining <= 0.009
@@ -519,7 +523,7 @@ export default function BalancesPage() {
                             {cleanDebtLabel(d.name)}
                           </span>
                           <span style={{ fontSize: 'var(--fs-xs)', fontWeight: 700, flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                            {money0(d.remaining)}
+                            {m(money0(d.remaining))}
                             {eta ? <span style={{ color: 'var(--text-muted)', fontWeight: 500 }}> · {monthShortLabel(eta)}</span> : null}
                             <ChevronDown size={13} style={{ color: 'var(--text-muted)', transform: open ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }} />
                           </span>
@@ -574,7 +578,7 @@ export default function BalancesPage() {
                             {d.history?.slice(0, 5).map((p) => (
                               <div key={p.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>
                                 <span>{p.date}{p.source === 'allocation' ? ' · Payday' : ''}</span>
-                                <span style={{ color: 'var(--accent)', fontWeight: 600 }}>{money(p.amount)}</span>
+                                <span style={{ color: 'var(--accent)', fontWeight: 600 }}>{m(money(p.amount))}</span>
                               </div>
                             ))}
                           </div>
@@ -631,7 +635,7 @@ export default function BalancesPage() {
                 <button className="modal-x" onClick={() => setActiveSheet(null)}>Done</button>
               </div>
 
-              <div style={{ flex: 1, overflowY: 'auto', display: 'grid', gap: 10, alignContent: 'start', paddingBottom: 10 }}>
+              <div className="modal-scroll-body" style={{ display: 'grid', gap: 10, alignContent: 'start' }}>
                 {funds.map((f) => {
                   const open = openFundId === f.id
                   const pct = f.target_amount > 0 ? Math.min(100, Math.max(0, (f.balance / f.target_amount) * 100)) : 0
@@ -644,7 +648,7 @@ export default function BalancesPage() {
                       >
                         <span style={{ fontSize: 'var(--fs-sm)', fontWeight: 600 }}>{f.name}</span>
                         <span style={{ fontSize: 'var(--fs-xs)', fontWeight: 700, flexShrink: 0 }}>
-                          {money0(f.balance)} <span style={{ color: 'var(--text-muted)', fontWeight: 500 }}>/ {money0(f.target_amount)}</span>
+                          {m(money0(f.balance))} <span style={{ color: 'var(--text-muted)', fontWeight: 500 }}>/ {m(money0(f.target_amount))}</span>
                         </span>
                       </button>
                       <div className="vision-bar-track" style={{ height: 5 }}>
@@ -674,7 +678,7 @@ export default function BalancesPage() {
                             <div key={e.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>
                               <span>{e.note || (e.kind === 'add' ? 'Deposit' : 'Draw')} · {e.entry_date}</span>
                               <b style={{ color: e.kind === 'add' ? 'var(--accent)' : 'var(--expense-ink)' }}>
-                                {e.kind === 'add' ? '+' : '−'}{money(e.amount)}
+                                {m(`${e.kind === 'add' ? '+' : '−'}${money(e.amount)}`)}
                               </b>
                             </div>
                           ))}
@@ -697,7 +701,7 @@ export default function BalancesPage() {
                 <h2 style={{ margin: 0, fontSize: 'var(--fs-title)', fontWeight: 700 }}>Contribution Room</h2>
                 <button className="modal-x" onClick={() => setActiveSheet(null)}>Done</button>
               </div>
-              <div style={{ flex: 1, overflowY: 'auto', paddingBottom: 10 }}>
+              <div className="modal-scroll-body">
                 <RegisteredRoomCard person="Household" embedded />
               </div>
             </div>
@@ -723,10 +727,10 @@ export default function BalancesPage() {
                 </div>
               </div>
 
-              <div style={{ flex: 1, overflowY: 'auto', display: 'grid', gap: 10, alignContent: 'start', paddingBottom: 10 }}>
+              <div className="modal-scroll-body" style={{ display: 'grid', gap: 10, alignContent: 'start' }}>
                 <div className="vision-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
                   <span style={{ fontSize: 'var(--fs-xs)', fontWeight: 600, color: 'var(--text-muted)' }}>Total</span>
-                  <span style={{ fontSize: 'var(--fs-card)', fontWeight: 700, letterSpacing: '-0.03em' }}>{money0(totalInvestments)}</span>
+                  <span style={{ fontSize: 'var(--fs-card)', fontWeight: 700, letterSpacing: '-0.03em' }}>{m(money0(totalInvestments))}</span>
                 </div>
 
                 {holdingsByAcct.map((a) => {
@@ -740,7 +744,7 @@ export default function BalancesPage() {
                       >
                         <span style={{ fontSize: 'var(--fs-sm)', fontWeight: 600 }}>{a.owner} · {a.label}</span>
                         <span style={{ fontSize: 'var(--fs-sm)', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                          {money0(a.value)}
+                          {m(money0(a.value))}
                           <ChevronDown size={13} style={{ color: 'var(--text-muted)', transform: open ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }} />
                         </span>
                       </button>
@@ -749,7 +753,7 @@ export default function BalancesPage() {
                           {a.holds.map((h) => (
                             <div key={h.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>
                               <span><b style={{ color: 'var(--text-primary)' }}>{h.symbol}</b> · {Number(h.quantity).toLocaleString()} units</span>
-                              <span style={{ fontWeight: 600, color: 'var(--text-secondary)' }}>{money0(h.market_value_cad)}</span>
+                              <span style={{ fontWeight: 600, color: 'var(--text-secondary)' }}>{m(money0(h.market_value_cad))}</span>
                             </div>
                           ))}
                         </div>
@@ -760,7 +764,7 @@ export default function BalancesPage() {
                 {assets.map((a) => (
                   <div key={a.id} className="vision-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 'var(--fs-sm)' }}>
                     <span style={{ fontWeight: 600 }}>{a.owner} · {a.name}</span>
-                    <b>{money0(a.value_cad)}</b>
+                    <b>{m(money0(a.value_cad))}</b>
                   </div>
                 ))}
               </div>
