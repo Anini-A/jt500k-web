@@ -478,15 +478,17 @@ export default function AllocateView() {
   const renderPlanRow = (it: AllocationPlanItem) => {
     const dueLabel = it.due_day
       ? `Day ${it.due_day}`
-      : it.split_rule === 'debt_snowball'
-        ? 'Every payday sweep'
-        : it.split_rule === 'flex_remainder'
-          ? 'Every payday remainder'
-          : it.split_rule === 'cycle_1'
-            ? 'Start of month'
-            : it.split_rule === 'cycle_2'
-              ? 'Mid-month'
-              : 'Even across paydays'
+      : it.linked_debt_name && it.linked_debt_name !== '*snowball*' && it.split_rule === 'auto'
+        ? 'Whenever cash is available'
+        : it.split_rule === 'debt_snowball'
+          ? 'Every payday sweep'
+          : it.split_rule === 'flex_remainder'
+            ? 'Every payday remainder'
+            : it.split_rule === 'cycle_1'
+              ? 'Start of month'
+              : it.split_rule === 'cycle_2'
+                ? 'Mid-month'
+                : 'Even across paydays'
     return (
       <div key={it.id} className="vision-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
         <div style={{ minWidth: 0 }}>
@@ -978,7 +980,7 @@ export default function AllocateView() {
                       )}
                     </div>
                     <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', lineHeight: 1.4 }}>
-                      RBC Loan hits Days 2 &amp; 17, Land Jacqueville 🇨🇮 (~$600 FX-adjustable) hits Day 25, and every remaining dollar on every payday sweeps smallest-balance-first until debt is $0.
+                      RBC Loan hits Days 2 &amp; 17, Land Jacqueville 🇨🇮 (~$600 FX-adjustable) plugs in automatically where payday cash is most available, and every remaining dollar sweeps smallest-balance-first until debt is $0.
                     </div>
                     <div style={{ display: 'grid', gap: 6 }}>
                       {debtPlanItems.map(renderPlanRow)}

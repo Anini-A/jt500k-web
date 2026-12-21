@@ -699,6 +699,7 @@ export function computeMonthProposals(opts: {
   )
 
   const datedItems: AllocationPlanItem[] = []
+  const flexDebtItems: AllocationPlanItem[] = []
   const steadyItems: AllocationPlanItem[] = []
   const phase2GoalItems: AllocationPlanItem[] = []
 
@@ -708,6 +709,8 @@ export function computeMonthProposals(opts: {
       phase2GoalItems.push(it)
     } else if (it.due_day != null) {
       datedItems.push(it)
+    } else if (it.linked_debt_name && it.linked_debt_name !== '*snowball*' && it.split_rule === 'auto') {
+      flexDebtItems.push(it)
     } else {
       steadyItems.push(it)
     }
@@ -824,6 +827,82 @@ export function computeMonthProposals(opts: {
         excess = round2(excess - shift)
       }
       slotAssignments[k] = slotAssignments[k].filter((a) => a.amount > 0.009)
+    }
+
+    // 4b. Place undated auto fixed-target debt items (e.g. Land Jacqueville) on whichever
+    // open regular payday(s) have the highest free cash after dated bills & steady living.
+    if (flexDebtItems.length > 0) {
+      const freeBySlot = regular.map((c, k) => {
+        const existing = opts.fundedRunsByCycleKey?.[c.cycle_key] ?? null
+        if (existing && existing.transfers.length > 0) return 0
+        const used = round2(slotAssignments[k].reduce((s, a) => s + a.amount, 0))
+        return Math.max(0, round2(regularIncome[k] - used))
+      })
+
+      for (const it of flexDebtItems) {
+        const target = round2(it.monthly_amount)
+        if (target <= 0) continue
+
+        let alreadyScheduled = 0
+        for (const c of nonCcbCycles) {
+          const existing = opts.fundedRunsByCycleKey?.[c.cycle_key] ?? null
+          if (!existing || existing.transfers.length === 0) continue
+          for (const t of existing.transfers) {
+            const matchesItem = t.item_id === it.id
+              || (!!t.debt_name && !!it.linked_debt_name && normKey(t.debt_name) === normKey(it.linked_debt_name))
+            if (!matchesItem) continue
+            if (existing.status === 'funded' && t.completed === false) continue
+            alreadyScheduled = round2(alreadyScheduled + t.amount)
+          }
+        }
+
+        // FX fulfillment guard: >= 80% already paid/scheduled satisfies this month's target
+        const remainingTarget = alreadyScheduled >= round2(target * 0.8)
+          ? 0
+          : Math.max(0, round2(target - alreadyScheduled))
+        if (remainingTarget <= 0.009) continue
+
+        const openIndices = regular
+          .map((c, k) => {
+            const existing = opts.fundedRunsByCycleKey?.[c.cycle_key] ?? null
+            return !existing || existing.transfers.length === 0 ? k : -1
+          })
+          .filter((k) => k >= 0)
+        if (openIndices.length === 0) continue
+
+        let bestIdx = openIndices[0]
+        for (const k of openIndices) {
+          if (freeBySlot[k] > freeBySlot[bestIdx]) bestIdx = k
+        }
+
+        if (freeBySlot[bestIdx] >= remainingTarget) {
+          slotAssignments[bestIdx].push({
+            item: it,
+            amount: remainingTarget,
+            isDated: false,
+            isPhase2Goal: false,
+            rule: 'Cash-available placement',
+          })
+          freeBySlot[bestIdx] = round2(Math.max(0, freeBySlot[bestIdx] - remainingTarget))
+        } else {
+          let left = remainingTarget
+          const bySurplus = [...openIndices].sort((a, b) => freeBySlot[b] - freeBySlot[a])
+          for (const k of bySurplus) {
+            if (left <= 0.009) break
+            const take = round2(Math.min(left, freeBySlot[k]))
+            if (take <= 0.009) continue
+            slotAssignments[k].push({
+              item: it,
+              amount: take,
+              isDated: false,
+              isPhase2Goal: false,
+              rule: 'Cash-available split',
+            })
+            freeBySlot[k] = round2(Math.max(0, freeBySlot[k] - take))
+            left = round2(left - take)
+          }
+        }
+      }
     }
 
     // 5. Phase 2 fixed wealth (TFSA / Travel) distributed proportionally to free surplus on regular paydays
