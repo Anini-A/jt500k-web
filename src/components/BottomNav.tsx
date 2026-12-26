@@ -64,7 +64,8 @@ export default function BottomNav() {
           })}
         </div>
         <button className="nav-fab" aria-label="Ask AI" title="Ask AI" onClick={() => setChatOpen(true)}>
-          <Sparkles size={20} />
+          <Sparkles size={18} />
+          <span className="nav-fab-label">Ask</span>
         </button>
       </nav>
       {chatOpen && <ChatWidget onClose={() => setChatOpen(false)} />}

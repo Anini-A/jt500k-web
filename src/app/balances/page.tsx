@@ -6,6 +6,7 @@ import { ChevronDown, ChevronRight, Minus, Plus, RotateCw, Upload } from 'lucide
 import HeaderNav from '@/components/HeaderNav'
 import PagePill from '@/components/PagePill'
 import NotificationBell from '@/components/NotificationCenter'
+import NetWorthCard from '@/components/NetWorthCard'
 import RegisteredRoomCard from '@/components/RegisteredRoomCard'
 import { useConfirm, useToast } from '@/components/Feedback'
 import { getJSON } from '@/lib/fresh'
@@ -363,8 +364,9 @@ export default function BalancesPage() {
           <HeaderNav current="balances" />
         </header>
 
-        {/* 4 Compact Tap-In Summary Cards — designed to fit on one iPhone 17 screen */}
-        <div style={{ display: 'grid', gap: 12 }}>
+        {/* Net worth leads Balances; then 4 compact tap-in summary cards */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 12 }}>
+          <NetWorthCard />
           {/* 1. Non-Mortgage Debt */}
           <button
             type="button"

@@ -1,12 +1,14 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Bell, BellOff, ChevronDown, Cloud, Download, ExternalLink, Eye, EyeOff, LogOut } from 'lucide-react'
+import { useRouter } from 'next/navigation'
+import { Bell, BellOff, ChevronDown, Cloud, Download, ExternalLink, Eye, EyeOff, LogOut, RotateCw } from 'lucide-react'
 import { useToast } from './Feedback'
 import { clearClientCaches, getJSON } from '@/lib/fresh'
 import { today } from '@/lib/date'
 import { usePrivacy } from '@/lib/privacy'
 import { hapticSelect, hapticSuccess, hapticTap } from '@/lib/haptics'
+import { emitMoment } from '@/lib/moments'
 import type { AllocationPhase, AllocationStream } from '@/lib/allocations'
 
 interface Settings {
@@ -25,6 +27,28 @@ const money = (n: number) =>
 
 export default function SettingsPanel() {
   const { hidden, toggle, m } = usePrivacy()
+  const router = useRouter()
+  const [syncing, setSyncing] = useState(false)
+  const syncNow = async () => {
+    if (syncing) return
+    setSyncing(true)
+    hapticTap()
+    try {
+      await fetch('/api/holdings/refresh', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ today: today() }),
+      }).catch(() => null)
+      window.dispatchEvent(new CustomEvent('allocation-updated'))
+      window.dispatchEvent(new CustomEvent('transaction-added'))
+      window.dispatchEvent(new CustomEvent('app-refresh'))
+      router.refresh()
+      hapticSuccess()
+      emitMoment({ kind: 'encourage', title: 'Synced', body: 'Latest balances, allocations & live prices refreshed.' })
+    } finally {
+      setSyncing(false)
+    }
+  }
   const [s, setS] = useState<Settings | null>(null)
   const [name, setName] = useState('')
   const [goal, setGoal] = useState('')
@@ -361,6 +385,16 @@ export default function SettingsPanel() {
 
       {/* Backup */}
       <BackupSection count={s?.transactionCount} />
+
+      {/* Sync now (moved here from the header) */}
+      <button
+        className="vision-pill"
+        disabled={syncing}
+        style={{ width: '100%', padding: '12px 16px', fontSize: 'var(--fs-sm)' }}
+        onClick={syncNow}
+      >
+        <RotateCw size={15} style={{ animation: syncing ? 'spin 0.8s linear infinite' : 'none' }} /> {syncing ? 'Syncing…' : 'Sync now (balances & live prices)'}
+      </button>
 
       {/* Sign out */}
       <button

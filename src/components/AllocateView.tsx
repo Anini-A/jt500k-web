@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Pencil, Plus, Trash2 } from 'lucide-react'
 import { getJSON, cachedValue } from '@/lib/fresh'
@@ -55,13 +55,24 @@ interface AllocResponse {
   benchmarksByCategory: Record<string, number>
 }
 
+// useLayoutEffect warns during SSR; this variant is a no-op there and runs before paint in the browser.
+const useIsoLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect
+
 export default function AllocateView() {
   const { m } = usePrivacy()
-  const cachedInitial = useMemo(() => cachedValue<AllocResponse>('/api/allocations'), [])
-  const [month, setMonth] = useState<string>(() => cachedInitial?.month ?? '2027-01')
+  // The first render must match the server's (no cached data), or React throws a hydration
+  // error. The cached snapshot is applied right after hydration, before the first paint.
+  const [month, setMonth] = useState<string>('2027-01')
   const [explicitMonth, setExplicitMonth] = useState<string | null>(null)
-  const [data, setData] = useState<AllocResponse | null>(() => cachedInitial)
-  const [loading, setLoading] = useState(!data)
+  const [data, setData] = useState<AllocResponse | null>(null)
+  const [loading, setLoading] = useState(true)
+  useIsoLayoutEffect(() => {
+    const cached = cachedValue<AllocResponse>('/api/allocations')
+    if (!cached) return
+    setData(cached)
+    setMonth(cached.month ?? '2027-01')
+    setLoading(false)
+  }, [])
   const [selectedKey, setSelectedKey] = useState('')
   const [depositInput, setDepositInput] = useState('')
   const [checkedBuckets, setCheckedBuckets] = useState<Set<string>>(new Set())
@@ -717,15 +728,16 @@ export default function AllocateView() {
                     }}
                   >
                     <span style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 }}>
-                      <span style={{ fontSize: 'var(--fs-base)', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {b.bucket}
+                      <span style={{ display: 'grid', minWidth: 0 }}>
+                        <span style={{ fontSize: 'var(--fs-base)', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {b.bucket}
+                        </span>
+                        {(b.is_keep_in_hub || isSweep) && (
+                          <span style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text-muted)', fontWeight: 500 }}>
+                            {[b.is_keep_in_hub ? 'keep here' : null, isSweep ? 'auto' : null].filter(Boolean).join(' · ')}
+                          </span>
+                        )}
                       </span>
-                      {b.is_keep_in_hub && (
-                        <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', fontWeight: 400, flexShrink: 0 }}>· keep here</span>
-                      )}
-                      {isSweep && (
-                        <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', fontWeight: 400, flexShrink: 0 }}>· auto</span>
-                      )}
                       <ChevronDown
                         size={13}
                         style={{

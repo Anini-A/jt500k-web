@@ -4,7 +4,7 @@
   --page-plane: #dfe3ea;
   --text-primary: #16181d;
   --text-secondary: #525866;
-  --text-muted: rgba(22, 24, 29, 0.54);
+  --text-muted: rgba(22, 24, 29, 0.68);
   --gridline: rgba(22, 24, 29, 0.09);
   --border: rgba(22, 24, 29, 0.07);
   --accent: #059669;
@@ -79,7 +79,7 @@
     --page-plane: #121419;
     --text-primary: #f5f5f7;
     --text-secondary: rgba(245, 245, 247, 0.74);
-    --text-muted: rgba(245, 245, 247, 0.54);
+    --text-muted: rgba(245, 245, 247, 0.62);
     --gridline: rgba(255, 255, 255, 0.12);
     --border: rgba(255, 255, 255, 0.08);
     --accent: #6ee7b7;
@@ -401,7 +401,7 @@ a:hover {
 .wrap {
   max-width: 660px;
   margin: 0 auto;
-  padding: 24px 20px 104px;
+  padding: 24px 20px calc(96px + env(safe-area-inset-bottom, 0px));
 }
 
 /* Header bar — same rounded-card radius as the rest of the site, gently tinted
@@ -1707,12 +1707,12 @@ header.top h1 {
   gap: 2px;
   padding: 5px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.60);
+  background: rgba(255, 255, 255, 0.78);
   box-shadow: 0 16px 40px -12px rgba(0, 0, 0, 0.18), inset 0 1px 1px rgba(255, 255, 255, 0.95);
 }
 @media (prefers-color-scheme: dark) {
   .nav-pill {
-    background: rgba(128, 132, 146, 0.28);
+    background: rgba(48, 52, 64, 0.66);
     box-shadow: 0 18px 44px -10px rgba(0, 0, 0, 0.60), inset 0 1px 1px rgba(255, 255, 255, 0.28);
   }
 }
@@ -1753,9 +1753,10 @@ header.top h1 {
 }
 /* Monochrome circular AI orb — Option B visionOS */
 .nav-fab {
-  width: 56px; height: 56px; flex-shrink: 0;
-  display: inline-flex; align-items: center; justify-content: center;
-  border-radius: 50%; cursor: pointer; padding: 0;
+  height: 56px; min-width: 56px; flex-shrink: 0;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  border-radius: 999px; cursor: pointer; padding: 0 16px;
+  font: inherit; font-size: var(--fs-sm); font-weight: 700;
   background: #16181d;
   color: #ffffff;
   box-shadow: 0 10px 24px -10px rgba(0, 0, 0, 0.45);
@@ -1768,6 +1769,8 @@ header.top h1 {
     box-shadow: 0 10px 28px -8px rgba(255, 255, 255, 0.25);
   }
 }
+/* "Ask" label: the sparkle alone doesn't say what the button is. */
+.nav-fab-label { line-height: 1; }
 .nav-pill button:active, .nav-fab:active { transform: scale(0.92); }
 
 /* Long-press menu above the bar — jump to a Dashboard tab */
@@ -2579,64 +2582,64 @@ input[type="date"]::-webkit-datetime-edit {
 
 /* ── Unified Gemini-Style Assistant & Native iOS Keyboard Shell ── */
 @media (max-width: 640px) {
-  .gemini-backdrop {
-    background: var(--page-plane) !important;
-    -webkit-backdrop-filter: none !important;
-    backdrop-filter: none !important;
-    padding: 0 !important;
-    animation: none !important;
+  .modal-backdrop.gemini-backdrop {
+    background: var(--page-plane);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    padding: 0;
+    animation: none;
   }
 }
 
-.gemini-sheet {
+.modal-card.glass.gemini-sheet {
   width: min(680px, 100%);
   height: min(86dvh, 760px);
   max-height: min(86dvh, 760px);
-  padding: 0 !important;
+  padding: 0;
   border-radius: 30px;
   overflow: hidden;
   display: flex;
   flex-direction: column;
   background:
     radial-gradient(110% 50% at 50% -10%, rgba(255, 255, 255, 0.72), transparent 65%),
-    rgba(235, 238, 244, 0.96) !important;
-  box-shadow: 0 28px 70px -20px rgba(15, 23, 42, 0.30), inset 0 1px 1px #ffffff !important;
+    rgba(235, 238, 244, 0.96);
+  box-shadow: 0 28px 70px -20px rgba(15, 23, 42, 0.30), inset 0 1px 1px #ffffff;
 }
 @media (prefers-color-scheme: dark) {
-  .gemini-sheet {
+  .modal-card.glass.gemini-sheet {
     background:
       radial-gradient(110% 50% at 50% -10%, rgba(148, 163, 184, 0.14), transparent 65%),
-      rgba(20, 23, 30, 0.95) !important;
-    box-shadow: 0 28px 70px -20px rgba(0, 0, 0, 0.72), inset 0 1px 1px rgba(255, 255, 255, 0.18) !important;
+      rgba(20, 23, 30, 0.95);
+    box-shadow: 0 28px 70px -20px rgba(0, 0, 0, 0.72), inset 0 1px 1px rgba(255, 255, 255, 0.18);
   }
 }
-.gemini-sheet::after {
-  display: none !important;
+.modal-card.glass.gemini-sheet::after {
+  display: none;
 }
 @media (max-width: 640px) {
-  .gemini-sheet {
-    position: fixed !important;
-    left: 0 !important;
-    right: 0 !important;
-    top: var(--vv-top, 0px) !important;
-    width: 100% !important;
+  .modal-card.glass.gemini-sheet {
+    position: fixed;
+    left: 0;
+    right: 0;
+    top: var(--vv-top, 0px);
+    width: 100%;
     /* --vv-h is only set while the keyboard is open (see ChatWidget); otherwise
        fill the dynamic viewport so safe-area padding isn't applied twice. */
-    height: var(--vv-h, 100dvh) !important;
-    max-height: none !important;
-    border-radius: 0 !important;
-    box-shadow: none !important;
+    height: var(--vv-h, 100dvh);
+    max-height: none;
+    border-radius: 0;
+    box-shadow: none;
     background:
       radial-gradient(120% 45% at 50% -8%, rgba(255, 255, 255, 0.78), transparent 66%),
-      var(--page-plane) !important;
+      var(--page-plane);
     animation: geminiAppIn 0.24s cubic-bezier(0.22, 0.9, 0.3, 1);
   }
 }
 @media (max-width: 640px) and (prefers-color-scheme: dark) {
-  .gemini-sheet {
+  .modal-card.glass.gemini-sheet {
     background:
       radial-gradient(120% 45% at 50% -8%, rgba(148, 163, 184, 0.14), transparent 66%),
-      var(--page-plane) !important;
+      var(--page-plane);
   }
 }
 @keyframes geminiAppIn {
@@ -2790,5 +2793,5 @@ input[type="date"]::-webkit-datetime-edit {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .gemini-sheet, .gemini-pulse-dot { animation: none; }
+  .modal-card.glass.gemini-sheet, .gemini-pulse-dot { animation: none; }
 }

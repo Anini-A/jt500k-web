@@ -1,24 +1,19 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { useRouter } from 'next/navigation'
 import { createPortal } from 'react-dom'
-import { Eye, EyeOff, RotateCw, Settings, Sparkles } from 'lucide-react'
+import { Eye, EyeOff, Settings, Sparkles } from 'lucide-react'
 import { useLockScroll } from '@/lib/lockScroll'
 import { usePrivacy } from '@/lib/privacy'
-import { today } from '@/lib/date'
-import { hapticSuccess, hapticTap } from '@/lib/haptics'
-import { emitMoment } from '@/lib/moments'
+import { hapticTap } from '@/lib/haptics'
 import IconPill from './IconPill'
 import SettingsPanel from './SettingsPanel'
 import ChatWidget from './ChatWidget'
 import type { PageKey } from '@/lib/nav'
 
 export default function HeaderNav({ current }: { current: PageKey | 'settings' }) {
-  const router = useRouter()
   const { hidden, toggle } = usePrivacy()
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const [refreshing, setRefreshing] = useState(false)
   useLockScroll(settingsOpen)
   const [chatOpen, setChatOpen] = useState(false)
 
@@ -29,31 +24,6 @@ export default function HeaderNav({ current }: { current: PageKey | 'settings' }
     return () => window.removeEventListener('open-ai-chat', onOpenChat)
   }, [])
 
-  const handleRefresh = async () => {
-    if (refreshing) return
-    setRefreshing(true)
-    hapticTap()
-    try {
-      await fetch('/api/holdings/refresh', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ today: today() }),
-      }).catch(() => null)
-      window.dispatchEvent(new CustomEvent('allocation-updated'))
-      window.dispatchEvent(new CustomEvent('transaction-added'))
-      window.dispatchEvent(new CustomEvent('app-refresh'))
-      router.refresh()
-      hapticSuccess()
-      emitMoment({
-        kind: 'encourage',
-        title: 'Synced',
-        body: 'Latest balances, allocations & live prices refreshed.',
-      })
-    } finally {
-      setRefreshing(false)
-    }
-  }
-
   return (
     <div style={{ display: 'flex', gap: 8, flexWrap: 'nowrap', justifyContent: 'flex-end', alignItems: 'center' }}>
       <span className="ask-ai-desktop">
@@ -63,12 +33,6 @@ export default function HeaderNav({ current }: { current: PageKey | 'settings' }
         icon={hidden ? <EyeOff /> : <Eye />}
         label={hidden ? 'Reveal balances' : 'Hide balances'}
         onClick={() => { hapticTap(); toggle() }}
-      />
-      <IconPill
-        icon={<RotateCw style={{ animation: refreshing ? 'spin 0.8s linear infinite' : 'none' }} />}
-        label="Refresh"
-        disabled={refreshing}
-        onClick={handleRefresh}
       />
       {current !== 'settings' && (
         <IconPill icon={<Settings />} label="Settings" onClick={() => setSettingsOpen(true)} />

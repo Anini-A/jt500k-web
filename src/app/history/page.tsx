@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronRight, Pencil, Search, Trash2 } from 'lucide-react'
 import HeaderNav from '@/components/HeaderNav'
@@ -36,9 +36,17 @@ const money = (n: number) =>
 const money0 = (n: number) =>
   Math.round(n).toLocaleString('en-CA', { style: 'currency', currency: 'CAD', maximumFractionDigits: 0 })
 
+// No-op on the server, runs before paint in the browser (avoids the SSR useLayoutEffect warning).
+const useIsoLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect
+
 export default function HistoryPage() {
   const { m } = usePrivacy()
-  const [txns, setTxns] = useState<Txn[]>(() => cachedValue<Txn[]>('/api/data') ?? [])
+  // First render must match the server (empty); the cached list is applied right after hydration.
+  const [txns, setTxns] = useState<Txn[]>([])
+  useIsoLayoutEffect(() => {
+    const cached = cachedValue<Txn[]>('/api/data')
+    if (Array.isArray(cached) && cached.length) setTxns(cached)
+  }, [])
   const [nwHist, setNwHist] = useState<NwSnap[]>([])
   const [loading, setLoading] = useState(true)
   const [summaryOpen, setSummaryOpen] = useState(false)

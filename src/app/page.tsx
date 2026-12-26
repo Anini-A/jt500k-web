@@ -3,7 +3,6 @@
 import HeaderNav from '@/components/HeaderNav'
 import PagePill from '@/components/PagePill'
 import NotificationBell from '@/components/NotificationCenter'
-import NetWorthCard from '@/components/NetWorthCard'
 import AllocateView from '@/components/AllocateView'
 
 export default function HomePage() {
@@ -17,7 +16,6 @@ export default function HomePage() {
         </header>
 
         <div style={{ display: 'grid', gap: 16 }}>
-          <NetWorthCard />
           <AllocateView />
         </div>
       </div>
