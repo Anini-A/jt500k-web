@@ -169,7 +169,8 @@ export default function HistoryPage() {
   }, [txns, q, yearFilter, reviewOnly, needsReview])
 
   const isSearching = q.trim().length > 0
-  const displayLimit = isSearching || showAllResults || reviewOnly ? 60 : 5
+  const PREVIEW_COUNT = 6
+  const displayLimit = isSearching || showAllResults || reviewOnly ? 60 : PREVIEW_COUNT
   const shownEntries = filtered.slice(0, displayLimit)
 
   const jumpToYearSearch = (y: string) => {
@@ -296,7 +297,7 @@ export default function HistoryPage() {
                 )
               })}
 
-              {!isSearching && !showAllResults && filtered.length > 5 && (
+              {!isSearching && !showAllResults && filtered.length > PREVIEW_COUNT && (
                 <button
                   className="vision-pill"
                   onClick={() => setShowAllResults(true)}
@@ -306,7 +307,7 @@ export default function HistoryPage() {
                 </button>
               )}
 
-              {!isSearching && showAllResults && filtered.length > 5 && (
+              {!isSearching && showAllResults && filtered.length > PREVIEW_COUNT && (
                 <button
                   className="vision-pill"
                   onClick={() => setShowAllResults(false)}
