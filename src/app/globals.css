@@ -3542,3 +3542,28 @@ html[data-hide-balances="1"] .privacy-amt:not(:focus-within) {
 
 /* Native-app feel: no double-tap zoom / 300ms tap delay. Pans and pinch still work. */
 html { touch-action: manipulation; }
+
+/* History search: the page's main tool, so it reads as a real field. */
+.vision-input.history-search {
+  height: 48px;
+  font-size: 16px;
+  font-weight: 500;
+  background: #ffffff;
+  box-shadow: 0 0 0 1.5px rgba(15, 23, 42, 0.10), 0 8px 20px -12px rgba(15, 23, 42, 0.35);
+  -webkit-appearance: none;
+  appearance: none;
+  transition: box-shadow 0.2s ease;
+}
+.vision-input.history-search::placeholder { color: var(--text-secondary, #5b6272); }
+.vision-input.history-search:focus { box-shadow: 0 0 0 2px var(--accent), 0 10px 24px -12px rgba(16, 185, 129, 0.45); }
+.vision-input.history-search::-webkit-search-decoration { -webkit-appearance: none; }
+.history-search-icon {
+  position: absolute; left: 15px; top: 50%; transform: translateY(-50%);
+  color: var(--accent); pointer-events: none; z-index: 1;
+}
+@media (prefers-color-scheme: dark) {
+  .vision-input.history-search {
+    background: rgba(255, 255, 255, 0.12);
+    box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.16), 0 8px 20px -12px rgba(0, 0, 0, 0.6);
+  }
+}

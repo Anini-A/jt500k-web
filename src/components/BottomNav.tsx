@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
-import { ArrowLeft, Check, Clock, CreditCard, Download, LayoutGrid, List, PiggyBank, Plus, Search, Sparkles, TrendingUp, Wallet, X } from 'lucide-react'
+import { ArrowLeft, Check, Clock, CreditCard, Download, LayoutGrid, List, PiggyBank, Plus, Sparkles, TrendingUp, Wallet, X } from 'lucide-react'
 import { nav, type PageKey } from '@/lib/nav'
 import { getJSON } from '@/lib/fresh'
 import { hapticSelect, hapticTap } from '@/lib/haptics'
@@ -33,7 +33,6 @@ const PLACEHOLDER_DOCK: Partial<Record<PageKey, PageDockSpec>> = {
     primary: { key: 'add', label: 'Add transaction', Icon: Plus, onClick: () => window.dispatchEvent(new CustomEvent('open-add-transaction')) },
     actions: [
       { key: 'import', label: 'Import', Icon: Download, onClick: () => window.dispatchEvent(new CustomEvent('open-add-import')) },
-      { key: 'search', label: 'Search', Icon: Search, onClick: noop },
     ],
   },
 }

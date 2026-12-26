@@ -190,15 +190,10 @@ export default function HistoryPage() {
     return () => window.removeEventListener('open-year-summary', openYearSummary)
   }, [openYearSummary])
 
-  const focusSearch = () => {
-    searchRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-    setTimeout(() => searchRef.current?.focus({ preventScroll: true }), 250)
-  }
   usePageDock('history', {
     primary: { key: 'add', label: 'Add transaction', Icon: Plus, onClick: () => window.dispatchEvent(new CustomEvent('open-add-transaction')) },
     actions: [
       { key: 'import', label: 'Import', Icon: Download, onClick: () => window.dispatchEvent(new CustomEvent('open-add-import')) },
-      { key: 'search', label: 'Search', Icon: Search, onClick: focusSearch },
     ],
     chip: reviewOnly
       ? { label: `Reviewing ${reviewCount} · show all`, tone: 'info', onClick: () => setReviewOnly(false) }
@@ -241,14 +236,16 @@ export default function HistoryPage() {
             </div>
 
             <div style={{ position: 'relative' }}>
-              <Search size={15} style={{ position: 'absolute', left: 13, top: 12.5, color: 'var(--text-muted)' }} />
+              <Search size={17} strokeWidth={2.3} className="history-search-icon" />
               <input
                 ref={searchRef}
-                className="vision-input"
+                type="search"
+                enterKeyHint="search"
+                className="vision-input history-search"
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
-                placeholder="Search MPI, Hydro, PolicyMe, Costco…"
-                style={{ paddingLeft: 36, borderRadius: 999 }}
+                placeholder="Search MPI, Hydro, Costco…"
+                style={{ paddingLeft: 42, borderRadius: 999 }}
               />
             </div>
 
