@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Bell, BellOff, ChevronDown, Cloud, Download, ExternalLink, Eye, EyeOff, LogOut, RotateCw } from 'lucide-react'
+import { Bell, BellOff, ChevronDown, Cloud, Download, ExternalLink, Eye, EyeOff, LogOut, RotateCw, Sparkles } from 'lucide-react'
+import { TILT_KEY, enableTilt, disableTilt } from './GlassTilt'
 import { useToast } from './Feedback'
 import { clearClientCaches, getJSON } from '@/lib/fresh'
 import { today } from '@/lib/date'
@@ -386,6 +387,8 @@ export default function SettingsPanel() {
       {/* Backup */}
       <BackupSection count={s?.transactionCount} />
 
+      <TiltToggle />
+
       {/* Sync now (moved here from the header) */}
       <button
         className="vision-pill"
@@ -645,5 +648,25 @@ function BackupSection({ count }: { count?: number }) {
       </div>
       {msg && <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>{msg}</div>}
     </div>
+  )
+}
+
+function TiltToggle() {
+  const [on, setOn] = useState(false)
+  const [msg, setMsg] = useState('')
+  useEffect(() => { setOn(localStorage.getItem(TILT_KEY) === '1') }, [])
+  if (typeof window !== 'undefined' && !('DeviceOrientationEvent' in window)) return null
+  return (
+    <button
+      className="vision-pill"
+      style={{ width: '100%', padding: '12px 16px', fontSize: 'var(--fs-sm)' }}
+      onClick={async () => {
+        if (on) { disableTilt(); setOn(false); setMsg(''); return }
+        const ok = await enableTilt()
+        setOn(ok); setMsg(ok ? '' : 'Motion access was not allowed')
+      }}
+    >
+      <Sparkles size={15} /> Glass reflections (tilt): {on ? 'On' : 'Off'}{msg ? ` — ${msg}` : ''}
+    </button>
   )
 }

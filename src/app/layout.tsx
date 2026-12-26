@@ -6,6 +6,7 @@ import AddTransactionButton from '@/components/AddTransactionButton'
 import MomentBanner from '@/components/MomentBanner'
 import CapacitorInit from '@/components/CapacitorInit'
 import SheetGestures from '@/components/SheetGestures'
+import GlassTilt from '@/components/GlassTilt'
 import './globals.css'
 
 // Geometric grotesque in the same family of shapes as the Wealthsimple brand sans,
@@ -50,6 +51,7 @@ export default function RootLayout({
         <BottomNav />
         <CapacitorInit />
         <SheetGestures />
+        <GlassTilt />
         <Analytics />
       </body>
     </html>
