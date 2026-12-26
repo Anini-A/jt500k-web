@@ -125,8 +125,8 @@ export default function BottomNav() {
       const dy = touch.clientY - s.y
       const dt = Math.max(1, e.timeStamp - s.t)
       const vx = Math.abs(dx) / dt
-      const passedDist = Math.abs(dx) >= 60 || (Math.abs(dx) >= 36 && vx >= 0.45)
-      if (!passedDist || Math.abs(dx) < Math.abs(dy) * 1.8) return
+      const passedDist = Math.abs(dx) >= 50 || (Math.abs(dx) >= 30 && vx >= 0.4)
+      if (!passedDist || Math.abs(dx) < Math.abs(dy) * 1.2) return
 
       const idx = PAGE_POS[curPage]
       if (dx < 0 && idx < ITEMS.length - 1) {

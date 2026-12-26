@@ -3380,6 +3380,10 @@ body::after {
   width: 100%;
   box-sizing: border-box;
 }
+/* The input's default intrinsic width (~20ch) was stretching the pair, so the digits
+   sat at the left of a wide box. Take it out of sizing: the hidden ::after text sets
+   the column width, the input just fills it. */
+.amt-sizer > input { width: 0; min-width: 100%; text-align: right; }
 .amt-sizer::after {
   content: attr(data-value);
   visibility: hidden;
@@ -3391,7 +3395,6 @@ body::after {
   border: none;
   color: inherit;
   outline: none;
-  text-align: left;
   -webkit-appearance: none;
   appearance: none;
 }
