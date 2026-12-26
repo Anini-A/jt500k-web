@@ -188,7 +188,7 @@ export default function HistoryPage() {
         </header>
 
         {/* Exactly Two Calm Cards: 1) Full Year Summary, 2) Search Past Bills & Receipts */}
-        <div style={{ display: 'grid', gap: 14 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 14 }}>
           {/* 1. Full Year Summary */}
           {loading && !txns.length ? (
             <div className="vision-card" style={{ padding: '18px 20px' }}>
@@ -279,7 +279,7 @@ export default function HistoryPage() {
               ))}
             </div>
 
-            <div style={{ display: 'grid', gap: 8 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8 }}>
               {shownEntries.map((t) => {
                 const isAlloc = t.source === 'allocation'
                 return (
