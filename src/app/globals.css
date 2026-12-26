@@ -1675,13 +1675,20 @@ header.top h1 {
 /* The bar is two detached pieces: a capsule of section links, and the AI chat on its
    own beside it. The wrapper only positions them — the glass lives on each piece. */
 .bottom-nav {
-  display: none;
+  display: flex;
   position: fixed;
-  left: calc(14px + env(safe-area-inset-left, 0px));
-  right: calc(14px + env(safe-area-inset-right, 0px));
-  bottom: max(10px, calc(env(safe-area-inset-bottom, 0px) - 6px));
+  left: max(20px, calc(50vw - 310px));
+  right: max(20px, calc(50vw - 310px));
+  bottom: 18px;
   z-index: 90; gap: 10px; align-items: center; justify-content: space-between;
   pointer-events: none;
+}
+@media (max-width: 640px) {
+  .bottom-nav {
+    left: calc(14px + env(safe-area-inset-left, 0px));
+    right: calc(14px + env(safe-area-inset-right, 0px));
+    bottom: max(10px, calc(env(safe-area-inset-bottom, 0px) - 6px));
+  }
 }
 /* A dedicated "guaranteed colour" glow used to sit here, anchored behind the bar at
    0.4 alpha — that's the blue wash/halo the bar was showing above and around itself.
@@ -2248,11 +2255,12 @@ input[type="date"]::-webkit-datetime-edit {
     padding-right: 0;
   }
 
-  /* Flex space-between keeps Bell flush left and Settings flush right once .page-pill hides */
+  /* 3-column grid keeps Bell flush left, center slot balanced, and actions flush right */
   header.top:not(.dash-header) {
-    display: flex;
-    justify-content: space-between;
+    display: grid;
+    grid-template-columns: auto 1fr auto;
     align-items: center;
+    gap: 6px;
   }
   header.top > :last-child { margin-right: 0; }
   /* Dashboard's header keeps its own 3-column layout with the centered carousel */
@@ -2833,9 +2841,11 @@ input[type="date"]::-webkit-datetime-edit {
   }
 }
 
-/* ── 1. Controls layer: dock, header buttons, segmented pills ── */
+/* ── 1. Controls layer: dock, header buttons, month switcher, segmented pills ── */
 .nav-pill,
 .icon-pill:not(.accent),
+.month-pill,
+.header-plan-btn,
 .page-segs,
 .liquid-seg,
 .allocate-tray {
@@ -2847,10 +2857,180 @@ input[type="date"]::-webkit-datetime-edit {
 @media (prefers-color-scheme: dark) {
   .nav-pill,
   .icon-pill:not(.accent),
+  .month-pill,
+  .header-plan-btn,
   .page-segs,
   .liquid-seg,
   .allocate-tray {
     background: var(--lg-body), rgba(34, 38, 48, 0.55);
+  }
+}
+
+/* Top swipeable month switcher pill (Allocate header) */
+.month-pill {
+  justify-self: center;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 4px;
+  border-radius: 999px;
+  position: relative;
+  overflow: hidden;
+  touch-action: pan-y;
+  -webkit-user-select: none;
+  user-select: none;
+  min-width: 0;
+}
+.month-pill::before,
+.header-plan-btn::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--lg-sheen);
+  opacity: 0.8;
+  pointer-events: none;
+}
+.month-pill-arrow {
+  position: relative;
+  z-index: 1;
+  width: 28px;
+  height: 36px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: color 0.15s ease, transform 0.35s var(--lg-spring), opacity 0.15s ease;
+}
+.month-pill-arrow:hover:not(:disabled) { color: var(--text-primary); }
+.month-pill-arrow:active:not(:disabled) { transform: scale(0.86); }
+.month-pill-arrow:disabled { opacity: 0.28; cursor: default; }
+.month-pill-viewport {
+  position: relative;
+  z-index: 1;
+  min-width: 68px;
+  padding: 0 2px;
+  text-align: center;
+  overflow: hidden;
+}
+.month-pill-label {
+  display: inline-block;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--text-primary);
+  white-space: nowrap;
+  transition: transform 0.22s var(--lg-spring);
+}
+.month-pill-label.from-right { animation: monthFromRight 0.24s cubic-bezier(0.22, 0.9, 0.3, 1); }
+.month-pill-label.from-left  { animation: monthFromLeft  0.24s cubic-bezier(0.22, 0.9, 0.3, 1); }
+@keyframes monthFromRight { from { opacity: 0; transform: translateX(14px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes monthFromLeft  { from { opacity: 0; transform: translateX(-14px); } to { opacity: 1; transform: translateX(0); } }
+
+/* Top Edit Plan Liquid Glass pill near Privacy & Settings */
+.header-plan-btn {
+  position: relative;
+  overflow: hidden;
+  height: 44px;
+  padding: 0 13px;
+  border: none;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font: inherit;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: var(--text-primary);
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: transform 0.45s var(--lg-spring), opacity 0.18s ease;
+}
+.header-plan-btn > * { position: relative; z-index: 1; }
+.header-plan-btn:active:not(:disabled) { transform: scale(0.92); }
+.header-plan-btn:disabled { opacity: 0.5; cursor: default; }
+.header-plan-btn .plan-short { display: none; }
+.header-plan-btn .plan-long  { display: inline; }
+@media (max-width: 460px) {
+  .header-plan-btn { padding: 0 11px; }
+  .header-plan-btn .plan-short { display: inline; }
+  .header-plan-btn .plan-long  { display: none; }
+}
+@media (max-width: 380px) {
+  header.top .icon-pill { width: 40px; height: 40px; }
+  .month-pill,
+  .header-plan-btn { height: 40px; }
+  .month-pill-viewport { min-width: 62px; }
+}
+
+/* Dynamic screen-aware dock: compact focused pill by default, springs open to 3 tabs */
+.nav-pill.is-compact {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 5px;
+  animation: dockMorphIn 0.32s var(--lg-spring);
+}
+.nav-pill.is-compact .nav-focus-chip {
+  height: 46px;
+  width: auto;
+  flex-direction: row;
+  gap: 7px;
+  padding: 0 16px;
+  border-radius: 999px;
+  background: var(--lg-chip);
+  box-shadow: var(--lg-chip-shadow);
+  color: #111318;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+}
+@media (prefers-color-scheme: dark) {
+  .nav-pill.is-compact .nav-focus-chip {
+    color: #ffffff;
+  }
+}
+.nav-pill.is-compact .nav-expand-btn {
+  width: 40px;
+  height: 46px;
+  padding: 0;
+  border-radius: 999px;
+  color: var(--text-secondary);
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+.nav-pill.is-compact .nav-expand-btn:hover {
+  color: var(--text-primary);
+}
+.nav-pill.is-expanded {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  animation: dockMorphIn 0.34s var(--lg-spring);
+}
+@keyframes dockMorphIn {
+  from { opacity: 0.72; transform: scale(0.95); }
+  to   { opacity: 1; transform: scale(1); }
+}
+@media (max-width: 440px) {
+  .bottom-nav.is-expanded .nav-fab {
+    padding: 0;
+    width: 56px;
+  }
+  .bottom-nav.is-expanded .nav-fab-label {
+    display: none;
   }
 }
 
@@ -2987,6 +3167,8 @@ input[type="date"]::-webkit-datetime-edit {
 @media (prefers-reduced-transparency: reduce) {
   .nav-pill,
   .icon-pill:not(.accent),
+  .month-pill,
+  .header-plan-btn,
   .page-segs,
   .liquid-seg,
   .allocate-tray,
@@ -2996,17 +3178,26 @@ input[type="date"]::-webkit-datetime-edit {
     background: var(--surface-1);
   }
   .nav-pill::before,
+  .month-pill::before,
+  .header-plan-btn::before,
   .nav-fab::before { display: none; }
   .nav-fab { background: #16181d; }
 }
 @media (prefers-reduced-motion: reduce) {
   .nav-pill .nav-indicator,
   .nav-pill button,
+  .nav-pill.is-compact,
+  .nav-pill.is-expanded,
   .nav-fab,
   .icon-pill,
+  .month-pill-arrow,
+  .month-pill-label,
+  .month-pill-label.from-right,
+  .month-pill-label.from-left,
+  .header-plan-btn,
   .vision-pill,
   .vision-chk,
-  .progress-ring .arc { transition: none; }
+  .progress-ring .arc { transition: none; animation: none; }
 }
 
 /* ── Scroll-edge effect: content softly blurs out under the floating header buttons

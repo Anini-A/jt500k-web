@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronDown, ChevronRight, Minus, Plus, RotateCw, Upload } from 'lucide-react'
 import HeaderNav from '@/components/HeaderNav'
-import PagePill from '@/components/PagePill'
 import NotificationBell from '@/components/NotificationCenter'
 import NetWorthCard from '@/components/NetWorthCard'
 import RegisteredRoomCard from '@/components/RegisteredRoomCard'
@@ -360,7 +359,7 @@ export default function BalancesPage() {
         {confirmNode}{toastNode}
         <header className="top" style={{ marginBottom: 16 }}>
           <NotificationBell />
-          <PagePill current="balances" />
+          <div />
           <HeaderNav current="balances" />
         </header>
 

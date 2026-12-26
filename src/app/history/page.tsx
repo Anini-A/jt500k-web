@@ -4,7 +4,6 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { createPortal } from 'react-dom'
 import { ChevronRight, Pencil, Search, Trash2 } from 'lucide-react'
 import HeaderNav from '@/components/HeaderNav'
-import PagePill from '@/components/PagePill'
 import NotificationBell from '@/components/NotificationCenter'
 import EditTransactionModal from '@/components/EditTransactionModal'
 import { useConfirm, useToast } from '@/components/Feedback'
@@ -191,7 +190,7 @@ export default function HistoryPage() {
         {confirmNode}{toastNode}
         <header className="top" style={{ marginBottom: 16 }}>
           <NotificationBell />
-          <PagePill current="history" />
+          <div />
           <HeaderNav current="history" />
         </header>
 

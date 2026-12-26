@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Pencil, Plus, Trash2 } from 'lucide-react'
 import { getJSON, cachedValue } from '@/lib/fresh'
@@ -9,6 +9,8 @@ import { buildAllocationMoment, emitMoment } from '@/lib/moments'
 import { useConfirm, useToast } from './Feedback'
 import { useLockScroll } from '@/lib/lockScroll'
 import { usePrivacy } from '@/lib/privacy'
+import HeaderNav from './HeaderNav'
+import NotificationBell from './NotificationCenter'
 import {
   ALL_PLAN_BUCKETS,
   DEFAULT_LEFTOVER_MODE,
@@ -54,6 +56,96 @@ function ProgressRing({ done, total }: { done: number; total: number }) {
   )
 }
 
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+function shortMonthYearLabel(ym: string): string {
+  const [y, m] = ym.split('-').map(Number)
+  return `${SHORT_MONTHS[(m || 1) - 1] ?? 'Jan'} ${y}`
+}
+
+function MonthSwitcherPill({
+  month,
+  dir,
+  onStep,
+}: {
+  month: string
+  dir: 1 | -1 | 0
+  onStep: (delta: number) => void
+}) {
+  const canPrev = month > '2027-01'
+  const startRef = useRef<{ x: number; y: number } | null>(null)
+  const [dragX, setDragX] = useState(0)
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    const t = e.touches[0]
+    if (!t) return
+    startRef.current = { x: t.clientX, y: t.clientY }
+    setDragX(0)
+  }
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    const s = startRef.current
+    const t = e.touches[0]
+    if (!s || !t) return
+    const dx = t.clientX - s.x
+    const dy = t.clientY - s.y
+    if (Math.abs(dx) < Math.abs(dy)) return
+    const damp = dx > 0 && !canPrev ? 0.18 : 0.45
+    setDragX(Math.max(-28, Math.min(28, dx * damp)))
+  }
+
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    const s = startRef.current
+    const t = e.changedTouches[0]
+    startRef.current = null
+    setDragX(0)
+    if (!s || !t) return
+    const dx = t.clientX - s.x
+    const dy = t.clientY - s.y
+    if (Math.abs(dx) < 26 || Math.abs(dx) < Math.abs(dy)) return
+    if (dx < 0) onStep(1)
+    else if (canPrev) onStep(-1)
+  }
+
+  return (
+    <div
+      className="month-pill"
+      onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
+      onTouchEnd={handleTouchEnd}
+      onTouchCancel={() => { startRef.current = null; setDragX(0) }}
+      aria-label={`Month ${shortMonthYearLabel(month)} — swipe left or right to change`}
+    >
+      <button
+        type="button"
+        className="month-pill-arrow"
+        disabled={!canPrev}
+        onClick={() => onStep(-1)}
+        aria-label="Previous month"
+      >
+        <ChevronLeft size={15} strokeWidth={2.3} />
+      </button>
+      <div className="month-pill-viewport">
+        <span
+          key={month}
+          className={`month-pill-label${dir > 0 ? ' from-right' : dir < 0 ? ' from-left' : ''}`}
+          style={dragX ? { transform: `translateX(${dragX}px)`, transition: 'none' } : undefined}
+        >
+          {shortMonthYearLabel(month)}
+        </span>
+      </div>
+      <button
+        type="button"
+        className="month-pill-arrow"
+        onClick={() => onStep(1)}
+        aria-label="Next month"
+      >
+        <ChevronRight size={15} strokeWidth={2.3} />
+      </button>
+    </div>
+  )
+}
+
 const LEFTOVER_RULES_KEY = 'jt500k_leftover_rules_v1'
 const HUB_SET = new Set<string>(SPENDING_HUBS)
 type PlanTab = 'accounts' | 'goals'
@@ -79,9 +171,11 @@ export default function AllocateView() {
   // The first render must match the server's (no cached data), or React throws a hydration
   // error. The cached snapshot is applied right after hydration, before the first paint.
   const [month, setMonth] = useState<string>('2027-01')
+  const [monthDir, setMonthDir] = useState<1 | -1 | 0>(0)
   const [explicitMonth, setExplicitMonth] = useState<string | null>(null)
   const [data, setData] = useState<AllocResponse | null>(null)
   const [loading, setLoading] = useState(true)
+  const bodySwipeRef = useRef<{ x: number; y: number; blocked: boolean } | null>(null)
   useIsoLayoutEffect(() => {
     const cached = cachedValue<AllocResponse>('/api/allocations')
     if (!cached) return
@@ -310,6 +404,7 @@ export default function AllocateView() {
     const next = addMonthsYM(month, delta)
     if (next < '2027-01') return
     hapticSelect()
+    setMonthDir(delta > 0 ? 1 : -1)
     setSelectedKey('')
     setMonth(next)
     setExplicitMonth(next)
@@ -476,22 +571,34 @@ export default function AllocateView() {
   }
 
   const openPlanSheet = () => {
+    if (!data) return
     hapticTap()
     setPlanTab(activeCycleView?.cycle.role === 'ccb' ? 'goals' : 'accounts')
     setEditingItem(null)
     setPlanSheetOpen(true)
   }
 
+  const headerBar = (
+    <header className="top top--allocate" style={{ marginBottom: 14 }}>
+      <NotificationBell />
+      <MonthSwitcherPill month={month} dir={monthDir} onStep={switchMonth} />
+      <HeaderNav current="allocate" onEditPlan={openPlanSheet} editPlanDisabled={!data} />
+    </header>
+  )
+
   if (loading && !data) {
     return (
-      <div className="vision-card" style={{ gap: 10 }}>
-        <div className="skel skel-bar" style={{ width: '40%' }} />
-        <div className="skel skel-row" />
-        <div className="skel skel-row" />
-      </div>
+      <>
+        {headerBar}
+        <div className="vision-card" style={{ gap: 10 }}>
+          <div className="skel skel-bar" style={{ width: '40%' }} />
+          <div className="skel skel-row" />
+          <div className="skel skel-row" />
+        </div>
+      </>
     )
   }
-  if (!data || !activeCycleView || !proposal) return null
+  if (!data || !activeCycleView || !proposal) return headerBar
 
   const subtitle = activeCycleView.cycle.coverage_label
 
@@ -577,39 +684,37 @@ export default function AllocateView() {
     )
   }
 
+  const onBodyTouchStart = (e: React.TouchEvent) => {
+    const target = e.target as HTMLElement | null
+    const blocked = Boolean(target?.closest('.chip-scroll, input, select, textarea, .month-pill'))
+    const t = e.touches[0]
+    if (!t) return
+    bodySwipeRef.current = { x: t.clientX, y: t.clientY, blocked }
+  }
+
+  const onBodyTouchEnd = (e: React.TouchEvent) => {
+    const s = bodySwipeRef.current
+    bodySwipeRef.current = null
+    if (!s || s.blocked) return
+    const t = e.changedTouches[0]
+    if (!t) return
+    const dx = t.clientX - s.x
+    const dy = t.clientY - s.y
+    if (Math.abs(dx) < 64 || Math.abs(dx) < Math.abs(dy) * 2) return
+    if (dx < 0) switchMonth(1)
+    else switchMonth(-1)
+  }
+
   return (
-    <div style={{ display: 'grid', gap: 16 }}>
-      {confirmNode}{toastNode}
-
-      {/* Calm Month Header + Edit Plan */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '0 2px' }}>
-        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-          <button
-            className="vision-pill"
-            disabled={month <= '2027-01'}
-            onClick={() => switchMonth(-1)}
-            aria-label="Previous month"
-            style={{ padding: 8, opacity: month <= '2027-01' ? 0.35 : 1 }}
-          >
-            <ChevronLeft size={16} />
-          </button>
-          <span style={{ fontSize: 'var(--fs-md)', fontWeight: 700, letterSpacing: '-0.015em', padding: '0 4px' }}>
-            {monthLongLabel(month)}
-          </span>
-          <button
-            className="vision-pill"
-            onClick={() => switchMonth(1)}
-            aria-label="Next month"
-            style={{ padding: 8 }}
-          >
-            <ChevronRight size={16} />
-          </button>
-        </div>
-
-        <button className="vision-pill" onClick={openPlanSheet} style={{ fontSize: 'var(--fs-xs)', padding: '7px 14px' }}>
-          Edit Plan
-        </button>
-      </div>
+    <>
+      {headerBar}
+      <div
+        style={{ display: 'grid', gap: 14 }}
+        onTouchStart={onBodyTouchStart}
+        onTouchEnd={onBodyTouchEnd}
+        onTouchCancel={() => { bodySwipeRef.current = null }}
+      >
+        {confirmNode}{toastNode}
 
       {/* Plain Human Income Stream Pills (chronological) */}
       <div className="chip-scroll" style={{ padding: '2px 0' }}>
@@ -1118,7 +1223,8 @@ export default function AllocateView() {
         </div>,
         document.body
       )}
-    </div>
+      </div>
+    </>
   )
 }
 

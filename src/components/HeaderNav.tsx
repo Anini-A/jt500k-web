@@ -1,34 +1,44 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Eye, EyeOff, Settings, Sparkles } from 'lucide-react'
+import { Eye, EyeOff, Settings, SlidersHorizontal } from 'lucide-react'
 import { useLockScroll } from '@/lib/lockScroll'
 import { usePrivacy } from '@/lib/privacy'
 import { hapticTap } from '@/lib/haptics'
 import IconPill from './IconPill'
 import SettingsPanel from './SettingsPanel'
-import ChatWidget from './ChatWidget'
 import type { PageKey } from '@/lib/nav'
 
-export default function HeaderNav({ current }: { current: PageKey | 'settings' }) {
+export default function HeaderNav({
+  current,
+  onEditPlan,
+  editPlanDisabled,
+}: {
+  current: PageKey | 'settings'
+  onEditPlan?: () => void
+  editPlanDisabled?: boolean
+}) {
   const { hidden, toggle } = usePrivacy()
   const [settingsOpen, setSettingsOpen] = useState(false)
   useLockScroll(settingsOpen)
-  const [chatOpen, setChatOpen] = useState(false)
-
-  // Allow History & AI card or Home shortcuts to open Ask AI cleanly
-  useEffect(() => {
-    const onOpenChat = () => setChatOpen(true)
-    window.addEventListener('open-ai-chat', onOpenChat)
-    return () => window.removeEventListener('open-ai-chat', onOpenChat)
-  }, [])
 
   return (
-    <div style={{ display: 'flex', gap: 8, flexWrap: 'nowrap', justifyContent: 'flex-end', alignItems: 'center' }}>
-      <span className="ask-ai-desktop">
-        <IconPill icon={<Sparkles />} label="Ask AI" accent onClick={() => setChatOpen(true)} />
-      </span>
+    <div style={{ display: 'flex', gap: 6, flexWrap: 'nowrap', justifyContent: 'flex-end', alignItems: 'center' }}>
+      {onEditPlan && (
+        <button
+          type="button"
+          className="header-plan-btn"
+          disabled={editPlanDisabled}
+          onClick={onEditPlan}
+          aria-label="Edit Plan"
+          title="Edit 2027 Plan"
+        >
+          <SlidersHorizontal size={15} strokeWidth={2.2} />
+          <span className="plan-short">Plan</span>
+          <span className="plan-long">Edit Plan</span>
+        </button>
+      )}
       <IconPill
         icon={hidden ? <EyeOff /> : <Eye />}
         label={hidden ? 'Reveal balances' : 'Hide balances'}
@@ -37,7 +47,6 @@ export default function HeaderNav({ current }: { current: PageKey | 'settings' }
       {current !== 'settings' && (
         <IconPill icon={<Settings />} label="Settings" onClick={() => setSettingsOpen(true)} />
       )}
-      {chatOpen && <ChatWidget onClose={() => setChatOpen(false)} />}
 
       {settingsOpen && createPortal(
         <div className="modal-backdrop" onClick={() => setSettingsOpen(false)}>
