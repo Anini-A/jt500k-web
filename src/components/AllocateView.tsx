@@ -9,6 +9,7 @@ import { buildAllocationMoment, emitMoment } from '@/lib/moments'
 import { useConfirm, useToast } from './Feedback'
 import { useLockScroll } from '@/lib/lockScroll'
 import { usePrivacy } from '@/lib/privacy'
+import { resetAllocateDockState, setAllocateDockState } from '@/lib/allocateDock'
 import HeaderNav from './HeaderNav'
 import NotificationBell from './NotificationCenter'
 import {
@@ -400,6 +401,34 @@ export default function AllocateView() {
     ? round2(proposal.buckets.filter((b) => checkedBuckets.has(b.bucket)).reduce((s, b) => s + b.amount, 0))
     : 0
 
+  const dockActionsRef = useRef<{
+    saveAllocation: (mode: 'all' | 'partial_draft' | 'close_partial') => void
+    setEditingFunded: (v: boolean) => void
+  }>({ saveAllocation: () => {}, setEditingFunded: () => {} })
+
+  const hasReadyProposal = Boolean(data && activeCycleView && proposal)
+  const totalBucketsCount = proposal?.buckets.length ?? 0
+  const checkedBucketsCount = checkedBuckets.size
+
+  useEffect(() => {
+    setAllocateDockState({
+      ready: hasReadyProposal,
+      busy,
+      isFundedLocked,
+      editingFunded,
+      checkedCount: checkedBucketsCount,
+      totalCount: totalBucketsCount,
+      allChecked,
+      onAllocate: () => {
+        const mode = checkedBucketsCount > 0 && !allChecked ? 'partial_draft' : 'all'
+        dockActionsRef.current.saveAllocation(mode)
+      },
+      onCancelEdit: () => dockActionsRef.current.setEditingFunded(false),
+    })
+  }, [hasReadyProposal, busy, isFundedLocked, editingFunded, checkedBucketsCount, totalBucketsCount, allChecked])
+
+  useEffect(() => () => resetAllocateDockState(), [])
+
   const switchMonth = (delta: number) => {
     const next = addMonthsYM(month, delta)
     if (next < '2027-01') return
@@ -485,6 +514,7 @@ export default function AllocateView() {
       setBusy(false)
     }
   }
+  dockActionsRef.current = { saveAllocation, setEditingFunded }
 
   const handleUndo = () => {
     if (!activeCycleView?.run?.id) return
@@ -749,9 +779,38 @@ export default function AllocateView() {
             </div>
           </div>
           {isFundedLocked ? (
-            <span className="liquid-badge income">Done ✓</span>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+              <span className="liquid-badge income">Done ✓</span>
+              <button
+                type="button"
+                className="vision-pill"
+                onClick={() => setEditingFunded(true)}
+                style={{ fontSize: 'var(--fs-2xs)', padding: '4px 10px' }}
+              >
+                Edit
+              </button>
+              <button
+                type="button"
+                className="vision-pill"
+                onClick={handleUndo}
+                style={{ fontSize: 'var(--fs-2xs)', padding: '4px 10px', color: 'var(--expense-ink)' }}
+              >
+                Undo
+              </button>
+            </div>
           ) : isDraftRun ? (
-            <span className="liquid-badge warning">Partial · {checkedBuckets.size}/{proposal.buckets.length}</span>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+              <span className="liquid-badge warning">Partial · {checkedBuckets.size}/{proposal.buckets.length}</span>
+              <button
+                type="button"
+                className="vision-pill"
+                disabled={busy}
+                onClick={handleUndo}
+                style={{ fontSize: 'var(--fs-2xs)', padding: '4px 10px', color: 'var(--expense-ink)' }}
+              >
+                Undo
+              </button>
+            </div>
           ) : null}
         </div>
 
@@ -798,12 +857,32 @@ export default function AllocateView() {
         )}
 
         {!isFundedLocked && proposal.buckets.length > 0 && (
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0 4px', fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', padding: '0 4px', fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>
             <span>Transfers</span>
-            <span style={{ fontWeight: 600, color: allChecked ? 'var(--accent)' : 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+            <span style={{ fontWeight: 600, color: allChecked ? 'var(--accent)' : 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
               <ProgressRing done={checkedBuckets.size} total={proposal.buckets.length} />
               {checkedBuckets.size} of {proposal.buckets.length} done
               {checkedBuckets.size > 0 && !allChecked ? ` · ${m(money2(checkedSum))}` : ''}
+              {checkedBuckets.size > 0 && !allChecked && (
+                <>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => saveAllocation('close_partial')}
+                    style={{ background: 'none', border: 'none', padding: '0 2px', font: 'inherit', fontSize: 'var(--fs-2xs)', fontWeight: 700, color: 'var(--text-secondary)', cursor: 'pointer', textDecoration: 'underline', textUnderlineOffset: 2 }}
+                  >
+                    Close with {checkedBuckets.size}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => saveAllocation('all')}
+                    style={{ background: 'none', border: 'none', padding: '0 2px', font: 'inherit', fontSize: 'var(--fs-2xs)', fontWeight: 700, color: 'var(--accent)', cursor: 'pointer', textDecoration: 'underline', textUnderlineOffset: 2 }}
+                  >
+                    All
+                  </button>
+                </>
+              )}
             </span>
           </div>
         )}
@@ -1013,81 +1092,6 @@ export default function AllocateView() {
               </div>
             )
           })}
-        </div>
-
-        {/* Primary Monochrome Action — supports full, staged partial, and close-with-checked.
-            Floats above the dock as a glass tray while the list scrolls. */}
-        <div className={isFundedLocked ? undefined : 'allocate-tray'}>
-        {isFundedLocked ? (
-          <div style={{ display: 'flex', gap: 8, justifyContent: 'center', paddingTop: 2 }}>
-            <button className="vision-pill" onClick={() => setEditingFunded(true)} style={{ fontSize: 'var(--fs-xs)' }}>
-              Edit
-            </button>
-            <button className="vision-pill" onClick={handleUndo} style={{ fontSize: 'var(--fs-xs)', color: 'var(--expense-ink)' }}>
-              Undo Allocation
-            </button>
-          </div>
-        ) : checkedBuckets.size === 0 ? (
-          <div style={{ display: 'grid', gap: 8 }}>
-            <button className="vision-cta" disabled={busy} onClick={() => saveAllocation('all')} style={{ width: '100%' }}>
-              {busy ? 'Saving…' : 'Mark All Allocated ✓'}
-            </button>
-            <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
-              {isDraftRun && (
-                <button className="vision-pill" disabled={busy} onClick={handleUndo} style={{ fontSize: 'var(--fs-xs)', color: 'var(--expense-ink)' }}>
-                  Undo Partial
-                </button>
-              )}
-              {editingFunded && (
-                <button className="vision-pill" onClick={() => setEditingFunded(false)} style={{ fontSize: 'var(--fs-xs)' }}>
-                  Cancel
-                </button>
-              )}
-            </div>
-          </div>
-        ) : !allChecked ? (
-          <div style={{ display: 'grid', gap: 8 }}>
-            <button className="vision-cta" disabled={busy} onClick={() => saveAllocation('partial_draft')} style={{ width: '100%' }}>
-              {busy ? 'Saving…' : `Save ${checkedBuckets.size} of ${proposal.buckets.length} Allocated (${m(money(checkedSum))}) ✓`}
-            </button>
-            <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
-              <button className="vision-pill" disabled={busy} onClick={() => saveAllocation('close_partial')} style={{ fontSize: 'var(--fs-xs)' }}>
-                Close payday with these {checkedBuckets.size} only
-              </button>
-              <button className="vision-pill" disabled={busy} onClick={() => saveAllocation('all')} style={{ fontSize: 'var(--fs-xs)' }}>
-                Mark all {proposal.buckets.length} allocated
-              </button>
-              {isDraftRun && (
-                <button className="vision-pill" disabled={busy} onClick={handleUndo} style={{ fontSize: 'var(--fs-xs)', color: 'var(--expense-ink)' }}>
-                  Undo Partial
-                </button>
-              )}
-              {editingFunded && (
-                <button className="vision-pill" onClick={() => setEditingFunded(false)} style={{ fontSize: 'var(--fs-xs)' }}>
-                  Cancel
-                </button>
-              )}
-            </div>
-          </div>
-        ) : (
-          <div style={{ display: 'grid', gap: 8 }}>
-            <button className="vision-cta" disabled={busy} onClick={() => saveAllocation('all')} style={{ width: '100%' }}>
-              {busy ? 'Saving…' : 'Mark Allocated ✓'}
-            </button>
-            <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
-              {isDraftRun && (
-                <button className="vision-pill" disabled={busy} onClick={handleUndo} style={{ fontSize: 'var(--fs-xs)', color: 'var(--expense-ink)' }}>
-                  Undo Partial
-                </button>
-              )}
-              {editingFunded && (
-                <button className="vision-pill" onClick={() => setEditingFunded(false)} style={{ fontSize: 'var(--fs-xs)' }}>
-                  Cancel
-                </button>
-              )}
-            </div>
-          </div>
-        )}
         </div>
       </div>
 
