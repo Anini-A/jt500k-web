@@ -930,7 +930,7 @@ export default function AllocateView() {
         </div>
 
         {/* Deposit Received */}
-        <div className="vision-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+        <div className="vision-row deposit-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
           <span style={{ fontSize: 'var(--fs-xs)', fontWeight: 600, color: 'var(--text-muted)' }}>Deposit received</span>
           {isFundedLocked ? (
             <FixedMoney

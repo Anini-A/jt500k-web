@@ -748,8 +748,11 @@ export default function BalancesPage() {
         {activeSheet === 'investments' && createPortal(
           <div className="modal-backdrop" onClick={() => setActiveSheet(null)}>
             <div className="modal-card glass modal-tall" style={{ width: 'min(560px, 100%)' }} onClick={(e) => e.stopPropagation()}>
-              <div style={{ flexShrink: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 14, flexWrap: 'wrap' }}>
+              <div style={{ flexShrink: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 10 }}>
                 <h2 style={{ margin: 0, fontSize: 'var(--fs-title)', fontWeight: 700 }}>Investments &amp; Assets</h2>
+                <button className="modal-x" onClick={() => setActiveSheet(null)}>Done</button>
+              </div>
+              <div style={{ flexShrink: 0, display: 'flex', gap: 6, alignItems: 'center', marginBottom: 14 }}>
                 <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                   <button className="vision-pill" disabled={refreshing} onClick={refreshPrices} style={{ fontSize: 'var(--fs-xs)', padding: '6px 12px' }}>
                     <RotateCw size={12} style={{ animation: refreshing ? 'spin 0.8s linear infinite' : 'none' }} /> Refresh
@@ -758,7 +761,6 @@ export default function BalancesPage() {
                     <Upload size={12} /> {importing ? 'Importing…' : 'CSV'}
                     <input type="file" accept=".csv" hidden onChange={(e) => handleCsvUpload(e.target.files?.[0])} />
                   </label>
-                  <button className="modal-x" onClick={() => setActiveSheet(null)}>Done</button>
                 </div>
               </div>
 

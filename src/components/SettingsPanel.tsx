@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Bell, BellOff, ChevronDown, Cloud, Download, ExternalLink, Eye, EyeOff, LogOut, RotateCw, Sparkles } from 'lucide-react'
+import { Bell, BellOff, ChevronDown, ChevronRight, Cloud, Download, ExternalLink, Eye, EyeOff, LogOut, RotateCw, Sparkles } from 'lucide-react'
 import { TILT_KEY, enableTilt, disableTilt } from './GlassTilt'
 import { useToast } from './Feedback'
 import { clearClientCaches, getJSON } from '@/lib/fresh'
@@ -65,6 +65,7 @@ export default function SettingsPanel() {
 
   const [profile, setProfile] = useState<any>(null)
   const [homeOpen, setHomeOpen] = useState(false)
+  const [goalOpen, setGoalOpen] = useState(false)
   const [mortgageDraft, setMortgageDraft] = useState('')
   const [valuationDraft, setValuationDraft] = useState('')
   const { toast, toastNode } = useToast()
@@ -203,31 +204,38 @@ export default function SettingsPanel() {
     : 'Default deposits & biweekly anchor'
 
   return (
-    <div style={{ display: 'grid', gap: 14 }}>
+    <div style={{ display: 'grid', gap: 22 }}>
       {toastNode}
 
-      {/* Privacy: Hide / Reveal Balances */}
-      <div className="vision-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
-        <div>
-          <div style={{ fontSize: 'var(--fs-sm)', fontWeight: 600 }}>Hide Balances</div>
-          <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>
-            Mask dollar amounts across the app
+      {/* Everyday — the two things used most */}
+      <section className="settings-group">
+        <div className="settings-group-label">Everyday</div>
+        <div className="settings-group-body">
+          <button type="button" className="vision-row settings-row" disabled={syncing} onClick={syncNow}>
+            <span className="settings-icon" style={{ background: '#0a84ff' }}>
+              <RotateCw size={16} style={{ animation: syncing ? 'spin 0.8s linear infinite' : 'none' }} />
+            </span>
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <div className="settings-row-title">{syncing ? 'Syncing…' : 'Sync now'}</div>
+              <div className="settings-row-sub">Balances &amp; live prices</div>
+            </div>
+            <ChevronRight size={15} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+          </button>
+          <div className="vision-row settings-row" style={{ cursor: 'default' }}>
+            <span className="settings-icon" style={{ background: '#5e5ce6' }}>{hidden ? <EyeOff size={16} /> : <Eye size={16} />}</span>
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <div className="settings-row-title">Hide balances</div>
+              <div className="settings-row-sub">Blur dollar amounts across the app</div>
+            </div>
+            <button type="button" role="switch" aria-checked={hidden} aria-label="Hide balances" className={`ios-switch${hidden ? ' on' : ''}`} onClick={() => { hapticTap(); toggle() }} />
           </div>
         </div>
-        <button
-          type="button"
-          className={`vision-pill${hidden ? ' active' : ''}`}
-          onClick={() => { hapticTap(); toggle() }}
-          style={{ fontSize: 'var(--fs-xs)', padding: '7px 14px', flexShrink: 0 }}
-        >
-          {hidden ? <EyeOff size={14} /> : <Eye size={14} />}
-          {hidden ? 'Hidden' : 'Visible'}
-        </button>
-      </div>
+      </section>
 
-      {/* Payday Push Notifications (Home-Screen PWA) */}
-      <PushNotificationRow toast={toast} />
-
+      {/* 2027 plan */}
+      <section className="settings-group">
+        <div className="settings-group-label">2027 plan</div>
+        <div className="settings-group-body">
       {/* Active 2027 Plan Mode */}
       <div className="vision-row" style={{ display: 'grid', gap: 10 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
@@ -317,18 +325,34 @@ export default function SettingsPanel() {
         </div>
       )}
 
-      {/* Goal */}
-      <form onSubmit={saveGoal} className="vision-row" style={{ display: 'grid', gap: 10 }}>
-        <span style={{ fontSize: 'var(--fs-xs)', fontWeight: 600, color: 'var(--text-muted)' }}>Goal</span>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-          <input className="vision-input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Household name" />
-          <input className="vision-input privacy-input" type="number" step="1000" value={goal} onChange={(e) => setGoal(e.target.value)} placeholder="500000" />
-        </div>
-        <button className="vision-cta" type="submit" disabled={saving} style={{ padding: '10px 16px', fontSize: 'var(--fs-xs)' }}>
-          {saving ? 'Saving…' : saved ? 'Saved ✓' : 'Save Goal'}
+      {/* Goal (collapsed: set once, rarely changed) */}
+      <div className="vision-row" style={{ display: 'grid', gap: goalOpen ? 10 : 0 }}>
+        <button type="button" className="settings-row" onClick={() => setGoalOpen((v) => !v)} style={{ background: 'none', padding: 0 }}>
+          <div style={{ minWidth: 0 }}>
+            <div className="settings-row-title">Goal</div>
+            <div className="settings-row-sub">{name || 'Household'} · {m(money(Number(goal) || 0))}</div>
+          </div>
+          <ChevronDown size={15} style={{ flexShrink: 0, color: 'var(--text-muted)', transform: goalOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }} />
         </button>
-      </form>
+        {goalOpen && (
+          <form onSubmit={saveGoal} style={{ display: 'grid', gap: 10, paddingTop: 8, borderTop: '1px solid var(--border)' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <input className="vision-input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Household name" />
+              <input className="vision-input privacy-input" type="number" step="1000" value={goal} onChange={(e) => setGoal(e.target.value)} placeholder="500000" />
+            </div>
+            <button className="vision-cta" type="submit" disabled={saving} style={{ padding: '10px 16px', fontSize: 'var(--fs-xs)' }}>
+              {saving ? 'Saving…' : saved ? 'Saved ✓' : 'Save Goal'}
+            </button>
+          </form>
+        )}
+      </div>
+        </div>
+      </section>
 
+      {/* Household */}
+      <section className="settings-group">
+        <div className="settings-group-label">Household</div>
+        <div className="settings-group-body">
       {/* Lean Home, Insurance & Estate */}
       <div className="vision-row" style={{ display: 'grid', gap: homeOpen ? 10 : 0 }}>
         <button
@@ -384,25 +408,22 @@ export default function SettingsPanel() {
         )}
       </div>
 
-      {/* Backup */}
-      <BackupSection count={s?.transactionCount} />
+        </div>
+      </section>
 
-      <TiltToggle />
+      {/* App */}
+      <section className="settings-group">
+        <div className="settings-group-label">App</div>
+        <div className="settings-group-body">
+          <PushNotificationRow toast={toast} />
+          <TiltToggle />
+          <BackupSection count={s?.transactionCount} />
+        </div>
+      </section>
 
-      {/* Sync now (moved here from the header) */}
       <button
-        className="vision-pill"
-        disabled={syncing}
-        style={{ width: '100%', padding: '12px 16px', fontSize: 'var(--fs-sm)' }}
-        onClick={syncNow}
-      >
-        <RotateCw size={15} style={{ animation: syncing ? 'spin 0.8s linear infinite' : 'none' }} /> {syncing ? 'Syncing…' : 'Sync now (balances & live prices)'}
-      </button>
-
-      {/* Sign out */}
-      <button
-        className="vision-pill"
-        style={{ width: '100%', padding: '12px 16px', fontSize: 'var(--fs-sm)' }}
+        type="button"
+        className="settings-signout"
         onClick={async () => {
           await fetch('/api/auth', { method: 'DELETE' })
           clearClientCaches()
@@ -654,19 +675,31 @@ function BackupSection({ count }: { count?: number }) {
 function TiltToggle() {
   const [on, setOn] = useState(false)
   const [msg, setMsg] = useState('')
-  useEffect(() => { setOn(localStorage.getItem(TILT_KEY) === '1') }, [])
-  if (typeof window !== 'undefined' && !('DeviceOrientationEvent' in window)) return null
+  const [supported, setSupported] = useState(true)
+  useEffect(() => {
+    setOn(localStorage.getItem(TILT_KEY) === '1')
+    setSupported('DeviceOrientationEvent' in window)
+  }, [])
+  if (!supported) return null
   return (
-    <button
-      className="vision-pill"
-      style={{ width: '100%', padding: '12px 16px', fontSize: 'var(--fs-sm)' }}
-      onClick={async () => {
-        if (on) { disableTilt(); setOn(false); setMsg(''); return }
-        const ok = await enableTilt()
-        setOn(ok); setMsg(ok ? '' : 'Motion access was not allowed')
-      }}
-    >
-      <Sparkles size={15} /> Glass reflections (tilt): {on ? 'On' : 'Off'}{msg ? ` — ${msg}` : ''}
-    </button>
+    <div className="vision-row settings-row" style={{ cursor: 'default' }}>
+      <span className="settings-icon" style={{ background: '#ff9f0a' }}><Sparkles size={16} /></span>
+      <div style={{ minWidth: 0, flex: 1 }}>
+        <div className="settings-row-title">Glass reflections</div>
+        <div className="settings-row-sub">{msg || 'Highlights move as you tilt the phone'}</div>
+      </div>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={on}
+        aria-label="Glass reflections"
+        className={`ios-switch${on ? ' on' : ''}`}
+        onClick={async () => {
+          if (on) { disableTilt(); setOn(false); setMsg(''); return }
+          const ok = await enableTilt()
+          setOn(ok); setMsg(ok ? '' : 'Motion access was not allowed')
+        }}
+      />
+    </div>
   )
 }
