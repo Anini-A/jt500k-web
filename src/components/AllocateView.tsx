@@ -19,6 +19,7 @@ import {
   addMonthsYM,
   applyBucketAdjustments,
   computeMonthProposals,
+  daysInMonthYM,
   monthLongLabel,
   normKey,
   round2,
@@ -45,23 +46,29 @@ const money = (n: number) =>
 const money2 = (n: number) =>
   n.toLocaleString('en-CA', { style: 'currency', currency: 'CAD', minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
-function ProgressRing({ done, total }: { done: number; total: number }) {
-  const r = 9
-  const c = 2 * Math.PI * r
-  const pct = total > 0 ? Math.min(1, done / total) : 0
-  return (
-    <svg className="progress-ring" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
-      <circle className="track" cx="12" cy="12" r={r} />
-      <circle className="arc" cx="12" cy="12" r={r} strokeDasharray={c} strokeDashoffset={c * (1 - pct)} />
-    </svg>
-  )
-}
-
 const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
 function shortMonthYearLabel(ym: string): string {
   const [y, m] = ym.split('-').map(Number)
   return `${SHORT_MONTHS[(m || 1) - 1] ?? 'Jan'} ${y}`
+}
+
+function periodHeaderOf(cycle: PaydayCycle): { title: string; note?: string } {
+  if (cycle.is_bonus_paycheque) {
+    return { title: '3rd Paycheque Bonus', note: '100% accelerates goal' }
+  }
+  if (cycle.role === 'ccb') {
+    const [, m] = cycle.month.split('-').map(Number)
+    const mLabel = SHORT_MONTHS[(m || 1) - 1] ?? 'Jan'
+    const dim = daysInMonthYM(cycle.month)
+    return { title: `Covers ${mLabel} 1–${dim} · Noah’s RESP` }
+  }
+  const match = cycle.coverage_label?.match(/^Covers\s+(.+?)\s+bills/i)
+  if (match?.[1]) {
+    const cleanSpan = match[1].replace(/\./g, '').trim()
+    return { title: `Covers ${cleanSpan}` }
+  }
+  return { title: cycle.coverage_label || cycle.short_label }
 }
 
 function MonthSwitcherPill({
@@ -192,13 +199,14 @@ export default function AllocateView() {
   const [leftoverInputs, setLeftoverInputs] = useState<Record<string, string>>({})
   const [leftoverModes, setLeftoverModes] = useState<Record<string, LeftoverMode>>(DEFAULT_LEFTOVER_MODE)
   const [editingFunded, setEditingFunded] = useState(false)
+  const [confirmAllocOpen, setConfirmAllocOpen] = useState(false)
   const [planSheetOpen, setPlanSheetOpen] = useState(false)
   const [planTab, setPlanTab] = useState<PlanTab>('accounts')
   const [editingItem, setEditingItem] = useState<Partial<AllocationPlanItem> | 'new' | null>(null)
   const [busy, setBusy] = useState(false)
   const { confirm, confirmNode } = useConfirm()
   const { toast, toastNode } = useToast()
-  useLockScroll(planSheetOpen)
+  useLockScroll(planSheetOpen || confirmAllocOpen)
 
   // Remember preferred Top up less vs Roll over default per real account
   useEffect(() => {
@@ -262,6 +270,7 @@ export default function AllocateView() {
     setLeftoverInputs({})
     setExpandedBucket(null)
     setEditingFunded(false)
+    setConfirmAllocOpen(false)
 
     if (run?.status === 'funded') {
       setBucketOverrides({})
@@ -395,16 +404,14 @@ export default function AllocateView() {
   }, [baseProposal, data, isFundedLocked, leftoverInputs, leftoverModes, bucketOverrides, debtsBeforeActive])
 
   const allChecked = !!proposal && proposal.buckets.length > 0 && proposal.buckets.every((b) => checkedBuckets.has(b.bucket))
-  // First transfer not yet ticked: it gets the accent outline so there's always an obvious 'next'.
-  const nextBucketKey = proposal?.buckets.find((b) => !checkedBuckets.has(b.bucket))?.bucket ?? null
   const checkedSum = proposal
     ? round2(proposal.buckets.filter((b) => checkedBuckets.has(b.bucket)).reduce((s, b) => s + b.amount, 0))
     : 0
 
   const dockActionsRef = useRef<{
-    saveAllocation: (mode: 'all' | 'partial_draft' | 'close_partial') => void
+    requestAllocateConfirm: () => void
     setEditingFunded: (v: boolean) => void
-  }>({ saveAllocation: () => {}, setEditingFunded: () => {} })
+  }>({ requestAllocateConfirm: () => {}, setEditingFunded: () => {} })
 
   const hasReadyProposal = Boolean(data && activeCycleView && proposal)
   const totalBucketsCount = proposal?.buckets.length ?? 0
@@ -419,10 +426,7 @@ export default function AllocateView() {
       checkedCount: checkedBucketsCount,
       totalCount: totalBucketsCount,
       allChecked,
-      onAllocate: () => {
-        const mode = checkedBucketsCount > 0 && !allChecked ? 'partial_draft' : 'all'
-        dockActionsRef.current.saveAllocation(mode)
-      },
+      onAllocate: () => dockActionsRef.current.requestAllocateConfirm(),
       onCancelEdit: () => dockActionsRef.current.setEditingFunded(false),
     })
   }, [hasReadyProposal, busy, isFundedLocked, editingFunded, checkedBucketsCount, totalBucketsCount, allChecked])
@@ -514,7 +518,16 @@ export default function AllocateView() {
       setBusy(false)
     }
   }
-  dockActionsRef.current = { saveAllocation, setEditingFunded }
+
+  const requestAllocateConfirm = () => {
+    if (!activeCycleView || !proposal || busy || isFundedLocked) return
+    const income = Math.max(0, round2(parseFloat(depositInput) || 0))
+    if (income <= 0) { toast('Enter the deposit amount first.'); return }
+    hapticTap()
+    setConfirmAllocOpen(true)
+  }
+
+  dockActionsRef.current = { requestAllocateConfirm, setEditingFunded }
 
   const handleUndo = () => {
     if (!activeCycleView?.run?.id) return
@@ -630,7 +643,7 @@ export default function AllocateView() {
   }
   if (!data || !activeCycleView || !proposal) return headerBar
 
-  const subtitle = activeCycleView.cycle.coverage_label
+  const periodHeader = periodHeaderOf(activeCycleView.cycle)
 
   const accountGroups = [
     { name: 'Bills Hub', caption: 'All housing, utility, gym & Noah PADs (+ RBC Loan PADs while active)' },
@@ -769,14 +782,16 @@ export default function AllocateView() {
 
       {/* Deposit & Transfer Recipe Platter */}
       <div className="vision-card" style={{ gap: 14 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
           <div>
             <div style={{ fontSize: 'var(--fs-lg)', fontWeight: 700, letterSpacing: '-0.015em' }}>
-              {activeCycleView.cycle.label}
+              {periodHeader.title}
             </div>
-            <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', marginTop: 2 }}>
-              {subtitle}
-            </div>
+            {periodHeader.note && (
+              <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', marginTop: 2 }}>
+                {periodHeader.note}
+              </div>
+            )}
           </div>
           {isFundedLocked ? (
             <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
@@ -856,42 +871,10 @@ export default function AllocateView() {
           </button>
         )}
 
-        {!isFundedLocked && proposal.buckets.length > 0 && (
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', padding: '0 4px', fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>
-            <span>Transfers</span>
-            <span style={{ fontWeight: 600, color: allChecked ? 'var(--accent)' : 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
-              <ProgressRing done={checkedBuckets.size} total={proposal.buckets.length} />
-              {checkedBuckets.size} of {proposal.buckets.length} done
-              {checkedBuckets.size > 0 && !allChecked ? ` · ${m(money2(checkedSum))}` : ''}
-              {checkedBuckets.size > 0 && !allChecked && (
-                <>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => saveAllocation('close_partial')}
-                    style={{ background: 'none', border: 'none', padding: '0 2px', font: 'inherit', fontSize: 'var(--fs-2xs)', fontWeight: 700, color: 'var(--text-secondary)', cursor: 'pointer', textDecoration: 'underline', textUnderlineOffset: 2 }}
-                  >
-                    Close with {checkedBuckets.size}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => saveAllocation('all')}
-                    style={{ background: 'none', border: 'none', padding: '0 2px', font: 'inherit', fontSize: 'var(--fs-2xs)', fontWeight: 700, color: 'var(--accent)', cursor: 'pointer', textDecoration: 'underline', textUnderlineOffset: 2 }}
-                  >
-                    All
-                  </button>
-                </>
-              )}
-            </span>
-          </div>
-        )}
-
         {/* Transfer Bucket Rows (expand inline — zero page jumps!) */}
         <div style={{ display: 'grid', gap: 8 }}>
           {proposal.buckets.map((b) => {
             const checked = checkedBuckets.has(b.bucket) || isFundedLocked
-            const isNext = !isFundedLocked && !checked && b.bucket === nextBucketKey
             const open = expandedBucket === b.bucket
             const isHub = HUB_SET.has(b.bucket) && !b.is_sweep
             const isSweep = !!b.is_sweep
@@ -902,7 +885,7 @@ export default function AllocateView() {
             const valStr = hasManual ? bucketOverrides[b.bucket] : b.amount.toFixed(2)
 
             return (
-              <div key={b.bucket} className={`vision-row${checked ? ' vision-row--checked' : ''}${isNext ? ' vision-row--next' : ''}`} style={{ display: 'grid', gap: open ? 10 : 0 }}>
+              <div key={b.bucket} className={`vision-row${checked ? ' vision-row--checked' : ''}`} style={{ display: 'grid', gap: open ? 10 : 0 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
                   <button
                     type="button"
@@ -1104,6 +1087,108 @@ export default function AllocateView() {
         >
           {monthLongLabel(month)} complete · Open {monthLongLabel(addMonthsYM(month, 1))} →
         </button>
+      )}
+
+      {confirmAllocOpen && createPortal(
+        (() => {
+          const isPartial = checkedBuckets.size > 0 && !allChecked
+          const selectedBuckets = isPartial
+            ? proposal.buckets.filter((b) => checkedBuckets.has(b.bucket))
+            : proposal.buckets
+          const totalAmt = round2(selectedBuckets.reduce((s, b) => s + b.amount, 0))
+          return (
+            <div className="modal-backdrop" onClick={() => setConfirmAllocOpen(false)}>
+              <div className="modal-card glass" style={{ width: 'min(420px, 100%)', display: 'grid', gap: 14 }} onClick={(e) => e.stopPropagation()}>
+                <div>
+                  <h2 style={{ margin: 0, fontSize: 'var(--fs-lg)', fontWeight: 700, letterSpacing: '-0.015em' }}>
+                    {isPartial
+                      ? `Confirm ${checkedBuckets.size} of ${proposal.buckets.length} Allocated`
+                      : 'Confirm Allocation'}
+                  </h2>
+                  <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', marginTop: 3 }}>
+                    {activeCycleView.cycle.short_label} · {periodHeader.title}
+                  </div>
+                </div>
+
+                <div className="vision-row" style={{ display: 'grid', gap: 6, maxHeight: 240, overflowY: 'auto' }}>
+                  {selectedBuckets.map((b) => (
+                    <div key={b.bucket} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, fontSize: 'var(--fs-sm)' }}>
+                      <span style={{ color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{b.bucket}</span>
+                      <b style={{ flexShrink: 0 }}>{m(money2(b.amount))}</b>
+                    </div>
+                  ))}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, paddingTop: 6, marginTop: 2, borderTop: '1px solid var(--border)', fontSize: 'var(--fs-sm)' }}>
+                    <span style={{ fontWeight: 600 }}>Total</span>
+                    <b>{m(money2(totalAmt))}</b>
+                  </div>
+                </div>
+
+                {isPartial ? (
+                  <div style={{ display: 'grid', gap: 8 }}>
+                    <button
+                      type="button"
+                      className="vision-cta"
+                      disabled={busy}
+                      style={{ width: '100%' }}
+                      onClick={() => { setConfirmAllocOpen(false); saveAllocation('partial_draft') }}
+                    >
+                      Save {checkedBuckets.size} of {proposal.buckets.length} Allocated ✓
+                    </button>
+                    <div style={{ display: 'flex', gap: 6, justifyContent: 'center', flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className="vision-pill"
+                        disabled={busy}
+                        style={{ fontSize: 'var(--fs-xs)', padding: '7px 12px' }}
+                        onClick={() => { setConfirmAllocOpen(false); saveAllocation('close_partial') }}
+                      >
+                        Close with {checkedBuckets.size} only
+                      </button>
+                      <button
+                        type="button"
+                        className="vision-pill"
+                        disabled={busy}
+                        style={{ fontSize: 'var(--fs-xs)', padding: '7px 12px' }}
+                        onClick={() => { setConfirmAllocOpen(false); saveAllocation('all') }}
+                      >
+                        Mark all {proposal.buckets.length}
+                      </button>
+                      <button
+                        type="button"
+                        className="vision-pill"
+                        style={{ fontSize: 'var(--fs-xs)', padding: '7px 12px' }}
+                        onClick={() => setConfirmAllocOpen(false)}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <button
+                      type="button"
+                      className="vision-pill"
+                      onClick={() => setConfirmAllocOpen(false)}
+                      style={{ padding: '12px 18px' }}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      className="vision-cta"
+                      disabled={busy}
+                      style={{ flex: 1 }}
+                      onClick={() => { setConfirmAllocOpen(false); saveAllocation('all') }}
+                    >
+                      Confirm Allocated ✓
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          )
+        })(),
+        document.body
       )}
 
       {/* In-Place 2027 Plan Sheet (Unified 4 Accounts | Debt & Wealth) */}
