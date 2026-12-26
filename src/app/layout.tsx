@@ -34,6 +34,10 @@ export const viewport: Viewport = {
   ],
   width: 'device-width',
   initialScale: 1,
+  // iOS zooms the page when a field under 16px is focused and never zooms back.
+  // maximumScale 1 stops that auto-zoom; iOS still lets people pinch-zoom by hand
+  // (it ignores the cap for user gestures), so accessibility is kept.
+  maximumScale: 1,
   viewportFit: 'cover',
 }
 

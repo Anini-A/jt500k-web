@@ -3538,3 +3538,7 @@ html[data-hide-balances="1"] .privacy-amt:not(:focus-within) {
   font-size: var(--fs-sm); font-weight: 600; color: var(--expense, #dc2626); background: var(--expense-soft, rgba(220, 38, 38, 0.08));
   display: inline-flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer;
 }
+
+
+/* Native-app feel: no double-tap zoom / 300ms tap delay. Pans and pinch still work. */
+html { touch-action: manipulation; }
