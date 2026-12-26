@@ -2672,7 +2672,8 @@ input[type="date"]::-webkit-datetime-edit {
 
 .gemini-dock {
   flex-shrink: 0;
-  padding: 6px 14px max(10px, calc(env(safe-area-inset-bottom, 0px) - 10px));
+  /* Sit just above the home indicator (like Messages): iPhone inset 34px → 12px gap. */
+  padding: 6px 14px max(8px, calc(env(safe-area-inset-bottom, 0px) - 22px));
   touch-action: none;
 }
 .gemini-dock.is-kb-open {
