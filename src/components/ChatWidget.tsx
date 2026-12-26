@@ -68,13 +68,20 @@ export default function ChatWidget({
   useEffect(() => {
     if (typeof window === 'undefined') return
     const vv = window.visualViewport
+    // Keyboard detection against the tallest viewport seen, not window.innerHeight:
+    // newer iOS shrinks innerHeight together with the visual viewport when the
+    // keyboard opens, which made "innerHeight - vv.height" read as closed and left
+    // the composer under the keyboard.
+    let baseline = Math.max(window.innerHeight, vv?.height ?? 0)
     const sync = () => {
       if (window.scrollY !== 0) window.scrollTo(0, 0)
       const el = sheetRef.current
       if (!vv) return
       const top = Math.max(0, Math.round(vv.offsetTop))
       const h = Math.round(vv.height)
-      const open = window.innerHeight - vv.height > 110
+      const focused = document.activeElement === taRef.current
+      const open = baseline - vv.height > 110 || (focused && window.innerHeight - vv.height > 110)
+      if (!open) baseline = Math.max(baseline, vv.height, window.innerHeight)
       if (el) {
         // Only pin to the visual viewport while the keyboard is up; when closed
         // the sheet uses 100dvh so the dock isn't lifted by a double bottom inset.
@@ -88,14 +95,25 @@ export default function ChatWidget({
       }
       setIsKbOpen((prev) => (prev === open ? prev : open))
     }
+    // The keyboard animates in; iOS doesn't always fire a final resize, so re-check.
+    const timers: number[] = []
+    const resyncSoon = () => { for (const ms of [60, 250, 500, 800]) timers.push(window.setTimeout(sync, ms)) }
+    const onOrient = () => { baseline = 0; setTimeout(() => { baseline = Math.max(window.innerHeight, vv?.height ?? 0); sync() }, 400) }
     sync()
     vv?.addEventListener('resize', sync)
     vv?.addEventListener('scroll', sync)
     window.addEventListener('resize', sync)
+    window.addEventListener('orientationchange', onOrient)
+    document.addEventListener('focusin', resyncSoon)
+    document.addEventListener('focusout', resyncSoon)
     return () => {
       vv?.removeEventListener('resize', sync)
       vv?.removeEventListener('scroll', sync)
       window.removeEventListener('resize', sync)
+      window.removeEventListener('orientationchange', onOrient)
+      document.removeEventListener('focusin', resyncSoon)
+      document.removeEventListener('focusout', resyncSoon)
+      timers.forEach(clearTimeout)
     }
   }, [])
 
