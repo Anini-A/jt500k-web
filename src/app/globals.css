@@ -2848,7 +2848,6 @@ input[type="date"]::-webkit-datetime-edit {
 .nav-pill,
 .icon-pill:not(.accent),
 .month-pill,
-.header-plan-btn,
 .dock-action.is-settled,
 .dock-action.is-nav,
 .dock-cancel-btn,
@@ -2864,7 +2863,6 @@ input[type="date"]::-webkit-datetime-edit {
   .nav-pill,
   .icon-pill:not(.accent),
   .month-pill,
-  .header-plan-btn,
   .dock-action.is-settled,
   .dock-action.is-nav,
   .dock-cancel-btn,
@@ -2891,8 +2889,7 @@ input[type="date"]::-webkit-datetime-edit {
   user-select: none;
   min-width: 0;
 }
-.month-pill::before,
-.header-plan-btn::before {
+.month-pill::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -2924,8 +2921,8 @@ input[type="date"]::-webkit-datetime-edit {
 .month-pill-viewport {
   position: relative;
   z-index: 1;
-  min-width: 68px;
-  padding: 0 2px;
+  min-width: 108px;
+  padding: 0 4px;
   text-align: center;
   overflow: hidden;
 }
@@ -2943,42 +2940,10 @@ input[type="date"]::-webkit-datetime-edit {
 @keyframes monthFromRight { from { opacity: 0; transform: translateX(14px); } to { opacity: 1; transform: translateX(0); } }
 @keyframes monthFromLeft  { from { opacity: 0; transform: translateX(-14px); } to { opacity: 1; transform: translateX(0); } }
 
-/* Top Edit Plan Liquid Glass pill near Privacy & Settings */
-.header-plan-btn {
-  position: relative;
-  overflow: hidden;
-  height: 44px;
-  padding: 0 13px;
-  border: none;
-  border-radius: 999px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  font: inherit;
-  font-size: var(--fs-xs);
-  font-weight: 700;
-  color: var(--text-primary);
-  cursor: pointer;
-  white-space: nowrap;
-  flex-shrink: 0;
-  transition: transform 0.45s var(--lg-spring), opacity 0.18s ease;
-}
-.header-plan-btn > * { position: relative; z-index: 1; }
-.header-plan-btn:active:not(:disabled) { transform: scale(0.92); }
-.header-plan-btn:disabled { opacity: 0.5; cursor: default; }
-.header-plan-btn .plan-short { display: none; }
-.header-plan-btn .plan-long  { display: inline; }
-@media (max-width: 460px) {
-  .header-plan-btn { padding: 0 11px; }
-  .header-plan-btn .plan-short { display: inline; }
-  .header-plan-btn .plan-long  { display: none; }
-}
 @media (max-width: 380px) {
   header.top .icon-pill { width: 40px; height: 40px; }
-  .month-pill,
-  .header-plan-btn { height: 40px; }
-  .month-pill-viewport { min-width: 62px; }
+  .month-pill { height: 40px; }
+  .month-pill-viewport { min-width: 96px; }
 }
 
 /* Full-width dynamic bottom dock: Allocated pill + one-button vertical menu */
@@ -3296,7 +3261,6 @@ input[type="date"]::-webkit-datetime-edit {
   .nav-pill,
   .icon-pill:not(.accent),
   .month-pill,
-  .header-plan-btn,
   .dock-action.is-settled,
   .dock-action.is-nav,
   .dock-cancel-btn,
@@ -3311,7 +3275,6 @@ input[type="date"]::-webkit-datetime-edit {
   }
   .nav-pill::before,
   .month-pill::before,
-  .header-plan-btn::before,
   .dock-action::before,
   .dock-cancel-btn::before,
   .dock-menu-btn::before,
@@ -3333,7 +3296,6 @@ input[type="date"]::-webkit-datetime-edit {
   .month-pill-label,
   .month-pill-label.from-right,
   .month-pill-label.from-left,
-  .header-plan-btn,
   .vision-pill,
   .vision-chk,
   .progress-ring .arc { transition: none; animation: none; }

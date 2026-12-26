@@ -47,10 +47,11 @@ const money2 = (n: number) =>
   n.toLocaleString('en-CA', { style: 'currency', currency: 'CAD', minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
 const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const LONG_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 
-function shortMonthYearLabel(ym: string): string {
+function longMonthYearLabel(ym: string): string {
   const [y, m] = ym.split('-').map(Number)
-  return `${SHORT_MONTHS[(m || 1) - 1] ?? 'Jan'} ${y}`
+  return `${LONG_MONTHS[(m || 1) - 1] ?? 'January'} ${y}`
 }
 
 function periodHeaderOf(cycle: PaydayCycle): { title: string; note?: string } {
@@ -122,7 +123,7 @@ function MonthSwitcherPill({
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
       onTouchCancel={() => { startRef.current = null; setDragX(0) }}
-      aria-label={`Month ${shortMonthYearLabel(month)} — swipe left or right to change`}
+      aria-label={`Month ${longMonthYearLabel(month)} — swipe left or right to change`}
     >
       <button
         type="button"
@@ -139,7 +140,7 @@ function MonthSwitcherPill({
           className={`month-pill-label${dir > 0 ? ' from-right' : dir < 0 ? ' from-left' : ''}`}
           style={dragX ? { transform: `translateX(${dragX}px)`, transition: 'none' } : undefined}
         >
-          {shortMonthYearLabel(month)}
+          {longMonthYearLabel(month)}
         </span>
       </div>
       <button
@@ -183,7 +184,6 @@ export default function AllocateView() {
   const [explicitMonth, setExplicitMonth] = useState<string | null>(null)
   const [data, setData] = useState<AllocResponse | null>(null)
   const [loading, setLoading] = useState(true)
-  const bodySwipeRef = useRef<{ x: number; y: number; blocked: boolean } | null>(null)
   useIsoLayoutEffect(() => {
     const cached = cachedValue<AllocResponse>('/api/allocations')
     if (!cached) return
@@ -625,7 +625,7 @@ export default function AllocateView() {
     <header className="top top--allocate" style={{ marginBottom: 14 }}>
       <NotificationBell />
       <MonthSwitcherPill month={month} dir={monthDir} onStep={switchMonth} />
-      <HeaderNav current="allocate" onEditPlan={openPlanSheet} editPlanDisabled={!data} />
+      <HeaderNav current="allocate" />
     </header>
   )
 
@@ -727,36 +727,10 @@ export default function AllocateView() {
     )
   }
 
-  const onBodyTouchStart = (e: React.TouchEvent) => {
-    const target = e.target as HTMLElement | null
-    const blocked = Boolean(target?.closest('.chip-scroll, input, select, textarea, .month-pill'))
-    const t = e.touches[0]
-    if (!t) return
-    bodySwipeRef.current = { x: t.clientX, y: t.clientY, blocked }
-  }
-
-  const onBodyTouchEnd = (e: React.TouchEvent) => {
-    const s = bodySwipeRef.current
-    bodySwipeRef.current = null
-    if (!s || s.blocked) return
-    const t = e.changedTouches[0]
-    if (!t) return
-    const dx = t.clientX - s.x
-    const dy = t.clientY - s.y
-    if (Math.abs(dx) < 64 || Math.abs(dx) < Math.abs(dy) * 2) return
-    if (dx < 0) switchMonth(1)
-    else switchMonth(-1)
-  }
-
   return (
     <>
       {headerBar}
-      <div
-        style={{ display: 'grid', gap: 14 }}
-        onTouchStart={onBodyTouchStart}
-        onTouchEnd={onBodyTouchEnd}
-        onTouchCancel={() => { bodySwipeRef.current = null }}
-      >
+      <div style={{ display: 'grid', gap: 14 }}>
         {confirmNode}{toastNode}
 
       {/* Plain Human Income Stream Pills (chronological) */}
@@ -782,10 +756,17 @@ export default function AllocateView() {
 
       {/* Deposit & Transfer Recipe Platter */}
       <div className="vision-card" style={{ gap: 14 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-          <div>
-            <div style={{ fontSize: 'var(--fs-lg)', fontWeight: 700, letterSpacing: '-0.015em' }}>
-              {periodHeader.title}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <span style={{ fontSize: 'var(--fs-lg)', fontWeight: 700, letterSpacing: '-0.015em' }}>
+                {periodHeader.title}
+              </span>
+              {isFundedLocked ? (
+                <span className="liquid-badge income">Done ✓</span>
+              ) : isDraftRun ? (
+                <span className="liquid-badge warning">Partial · {checkedBuckets.size}/{proposal.buckets.length}</span>
+              ) : null}
             </div>
             {periodHeader.note && (
               <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', marginTop: 2 }}>
@@ -793,40 +774,47 @@ export default function AllocateView() {
               </div>
             )}
           </div>
-          {isFundedLocked ? (
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-              <span className="liquid-badge income">Done ✓</span>
-              <button
-                type="button"
-                className="vision-pill"
-                onClick={() => setEditingFunded(true)}
-                style={{ fontSize: 'var(--fs-2xs)', padding: '4px 10px' }}
-              >
-                Edit
-              </button>
-              <button
-                type="button"
-                className="vision-pill"
-                onClick={handleUndo}
-                style={{ fontSize: 'var(--fs-2xs)', padding: '4px 10px', color: 'var(--expense-ink)' }}
-              >
-                Undo
-              </button>
-            </div>
-          ) : isDraftRun ? (
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-              <span className="liquid-badge warning">Partial · {checkedBuckets.size}/{proposal.buckets.length}</span>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+            {isFundedLocked && (
+              <>
+                <button
+                  type="button"
+                  className="vision-pill"
+                  onClick={() => setEditingFunded(true)}
+                  style={{ fontSize: 'var(--fs-2xs)', padding: '5px 10px' }}
+                >
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  className="vision-pill"
+                  onClick={handleUndo}
+                  style={{ fontSize: 'var(--fs-2xs)', padding: '5px 10px', color: 'var(--expense-ink)' }}
+                >
+                  Undo
+                </button>
+              </>
+            )}
+            {isDraftRun && !isFundedLocked && (
               <button
                 type="button"
                 className="vision-pill"
                 disabled={busy}
                 onClick={handleUndo}
-                style={{ fontSize: 'var(--fs-2xs)', padding: '4px 10px', color: 'var(--expense-ink)' }}
+                style={{ fontSize: 'var(--fs-2xs)', padding: '5px 10px', color: 'var(--expense-ink)' }}
               >
                 Undo
               </button>
-            </div>
-          ) : null}
+            )}
+            <button
+              type="button"
+              className="vision-pill"
+              onClick={openPlanSheet}
+              style={{ fontSize: 'var(--fs-xs)', padding: '6px 12px' }}
+            >
+              Edit Plan
+            </button>
+          </div>
         </div>
 
         {/* Deposit Received */}

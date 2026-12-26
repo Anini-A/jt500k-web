@@ -74,6 +74,82 @@ export default function BottomNav() {
     }
   }, [menuOpen])
 
+  // Horizontal swipe across main screens: Allocate <-> Balances <-> History
+  useEffect(() => {
+    if (isLogin || current === 'settings' || chatOpen) return
+    const curPage: PageKey = current
+    let start: { x: number; y: number; t: number } | null = null
+
+    const isHorizontallyScrollable = (el: HTMLElement | null): boolean => {
+      let cur: HTMLElement | null = el
+      while (cur && cur !== document.body) {
+        if (
+          cur.classList.contains('chip-scroll') ||
+          cur.classList.contains('liquid-seg') ||
+          cur.classList.contains('month-pill') ||
+          cur.classList.contains('bottom-nav')
+        ) {
+          return true
+        }
+        const style = window.getComputedStyle(cur)
+        if ((style.overflowX === 'auto' || style.overflowX === 'scroll') && cur.scrollWidth > cur.clientWidth + 2) {
+          return true
+        }
+        cur = cur.parentElement
+      }
+      return false
+    }
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1) { start = null; return }
+      if (document.querySelector('.modal-backdrop')) { start = null; return }
+      const target = e.target as HTMLElement | null
+      if (target?.closest('input, textarea, select, [contenteditable="true"]')) { start = null; return }
+      if (isHorizontallyScrollable(target)) { start = null; return }
+      const touch = e.touches[0]
+      if (touch.clientX < 20 || touch.clientX > window.innerWidth - 20) { start = null; return }
+      start = { x: touch.clientX, y: touch.clientY, t: e.timeStamp }
+      const idx = PAGE_POS[curPage]
+      if (idx > 0) warm(ITEMS[idx - 1].key)
+      if (idx < ITEMS.length - 1) warm(ITEMS[idx + 1].key)
+    }
+
+    const onTouchEnd = (e: TouchEvent) => {
+      if (!start) return
+      const s = start
+      start = null
+      if (document.querySelector('.modal-backdrop')) return
+      const touch = e.changedTouches[0]
+      if (!touch) return
+      const dx = touch.clientX - s.x
+      const dy = touch.clientY - s.y
+      const dt = Math.max(1, e.timeStamp - s.t)
+      const vx = Math.abs(dx) / dt
+      const passedDist = Math.abs(dx) >= 60 || (Math.abs(dx) >= 36 && vx >= 0.45)
+      if (!passedDist || Math.abs(dx) < Math.abs(dy) * 1.8) return
+
+      const idx = PAGE_POS[curPage]
+      if (dx < 0 && idx < ITEMS.length - 1) {
+        const next = ITEMS[idx + 1]
+        go(next.key, next.href)
+      } else if (dx > 0 && idx > 0) {
+        const prev = ITEMS[idx - 1]
+        go(prev.key, prev.href)
+      }
+    }
+
+    const onTouchCancel = () => { start = null }
+
+    document.addEventListener('touchstart', onTouchStart, { passive: true })
+    document.addEventListener('touchend', onTouchEnd, { passive: true })
+    document.addEventListener('touchcancel', onTouchCancel, { passive: true })
+    return () => {
+      document.removeEventListener('touchstart', onTouchStart)
+      document.removeEventListener('touchend', onTouchEnd)
+      document.removeEventListener('touchcancel', onTouchCancel)
+    }
+  }, [isLogin, isSettings, chatOpen, current]) // eslint-disable-line react-hooks/exhaustive-deps
+
   if (isLogin) return null
 
   const warm = (key: PageKey) => {

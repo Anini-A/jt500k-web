@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Eye, EyeOff, Settings, SlidersHorizontal } from 'lucide-react'
+import { Eye, EyeOff, Settings } from 'lucide-react'
 import { useLockScroll } from '@/lib/lockScroll'
 import { usePrivacy } from '@/lib/privacy'
 import { hapticTap } from '@/lib/haptics'
@@ -10,35 +10,13 @@ import IconPill from './IconPill'
 import SettingsPanel from './SettingsPanel'
 import type { PageKey } from '@/lib/nav'
 
-export default function HeaderNav({
-  current,
-  onEditPlan,
-  editPlanDisabled,
-}: {
-  current: PageKey | 'settings'
-  onEditPlan?: () => void
-  editPlanDisabled?: boolean
-}) {
+export default function HeaderNav({ current }: { current: PageKey | 'settings' }) {
   const { hidden, toggle } = usePrivacy()
   const [settingsOpen, setSettingsOpen] = useState(false)
   useLockScroll(settingsOpen)
 
   return (
     <div style={{ display: 'flex', gap: 6, flexWrap: 'nowrap', justifyContent: 'flex-end', alignItems: 'center' }}>
-      {onEditPlan && (
-        <button
-          type="button"
-          className="header-plan-btn"
-          disabled={editPlanDisabled}
-          onClick={onEditPlan}
-          aria-label="Edit Plan"
-          title="Edit 2027 Plan"
-        >
-          <SlidersHorizontal size={15} strokeWidth={2.2} />
-          <span className="plan-short">Plan</span>
-          <span className="plan-long">Edit Plan</span>
-        </button>
-      )}
       {current !== 'allocate' && (
         <IconPill
           icon={hidden ? <EyeOff /> : <Eye />}
