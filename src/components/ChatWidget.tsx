@@ -74,11 +74,18 @@ export default function ChatWidget({
       if (!vv) return
       const top = Math.max(0, Math.round(vv.offsetTop))
       const h = Math.round(vv.height)
-      if (el) {
-        el.style.setProperty('--vv-top', `${top}px`)
-        el.style.setProperty('--vv-h', `${h}px`)
-      }
       const open = window.innerHeight - vv.height > 110
+      if (el) {
+        // Only pin to the visual viewport while the keyboard is up; when closed
+        // the sheet uses 100dvh so the dock isn't lifted by a double bottom inset.
+        if (open) {
+          el.style.setProperty('--vv-top', `${top}px`)
+          el.style.setProperty('--vv-h', `${h}px`)
+        } else {
+          el.style.removeProperty('--vv-top')
+          el.style.removeProperty('--vv-h')
+        }
+      }
       setIsKbOpen((prev) => (prev === open ? prev : open))
     }
     sync()
@@ -96,8 +103,8 @@ export default function ChatWidget({
   useLayoutEffect(() => {
     const ta = taRef.current
     if (!ta) return
-    ta.style.height = 'auto'
-    ta.style.height = `${Math.min(ta.scrollHeight, 128)}px`
+    ta.style.height = '38px'
+    ta.style.height = `${Math.max(38, Math.min(ta.scrollHeight, 128))}px`
   }, [input])
 
   const pickImage = useCallback((file: File) => {

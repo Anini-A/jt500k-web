@@ -2620,6 +2620,8 @@ input[type="date"]::-webkit-datetime-edit {
     right: 0 !important;
     top: var(--vv-top, 0px) !important;
     width: 100% !important;
+    /* --vv-h is only set while the keyboard is open (see ChatWidget); otherwise
+       fill the dynamic viewport so safe-area padding isn't applied twice. */
     height: var(--vv-h, 100dvh) !important;
     max-height: none !important;
     border-radius: 0 !important;
@@ -2659,7 +2661,7 @@ input[type="date"]::-webkit-datetime-edit {
 
 .gemini-dock {
   flex-shrink: 0;
-  padding: 6px 14px max(14px, env(safe-area-inset-bottom, 0px));
+  padding: 6px 14px max(10px, calc(env(safe-area-inset-bottom, 0px) - 10px));
   touch-action: none;
 }
 .gemini-dock.is-kb-open {
@@ -2701,10 +2703,11 @@ input[type="date"]::-webkit-datetime-edit {
   color: var(--text-primary);
   font-family: inherit;
   font-size: 16px;
-  line-height: 1.42;
+  line-height: 22px;
   padding: 8px 4px;
   margin: 0;
   resize: none;
+  min-height: 38px;
   max-height: 128px;
   overflow-y: auto;
   outline: none;
