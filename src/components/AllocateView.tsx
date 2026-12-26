@@ -12,6 +12,9 @@ import { usePrivacy } from '@/lib/privacy'
 import { resetAllocateDockState, setAllocateDockState } from '@/lib/allocateDock'
 import HeaderNav from './HeaderNav'
 import PlanSheet from './PlanSheet'
+import AheadCard, { NextMoves, useDismissedMoves } from './AheadCard'
+import PlanVsActualCard from './PlanVsActualCard'
+import type { LookAhead, Move, PlanVsActual } from '@/lib/foresight'
 import { STAGES } from '@/lib/stages'
 import NotificationBell from './NotificationCenter'
 import {
@@ -283,6 +286,10 @@ interface AllocResponse {
   cycles: { cycle: PaydayCycle; run: PaydayRunRecord | null; proposal: CycleProposal }[]
   upNext: { cycle: PaydayCycle; proposal: CycleProposal } | null
   benchmarksByCategory: Record<string, number>
+  ahead?: LookAhead
+  planVsActual?: PlanVsActual
+  moves?: Move[]
+  debtProjection?: { debt_free_month: string | null; debt_free_date: string | null }
 }
 
 // useLayoutEffect warns during SSR; this variant is a no-op there and runs before paint in the browser.
@@ -314,6 +321,8 @@ export default function AllocateView() {
   const [editingFunded, setEditingFunded] = useState(false)
   const [confirmAllocOpen, setConfirmAllocOpen] = useState(false)
   const [planSheetOpen, setPlanSheetOpen] = useState(false)
+  const [planDraft, setPlanDraft] = useState<Partial<AllocationPlanItem> | null>(null)
+  const { dismissed, dismiss } = useDismissedMoves()
   const [busy, setBusy] = useState(false)
   const { confirm, confirmNode } = useConfirm()
   const { toast, toastNode } = useToast()
@@ -739,7 +748,27 @@ export default function AllocateView() {
   const openPlanSheet = () => {
     if (!data) return
     hapticTap()
+    setPlanDraft(null)
     setPlanSheetOpen(true)
+  }
+
+  // A suggested move, approved: every change to the plan is confirmed first.
+  const actOnMove = (mv: Move) => {
+    const a = mv.action
+    if (!a || !data) return
+    if (a.kind === 'open_plan') { openPlanSheet(); return }
+    if (a.kind === 'add_line') { setPlanDraft(a.draft); setPlanSheetOpen(true); return }
+    if (a.kind === 'set_phase') {
+      confirm({ title: `${mv.cta}?`, message: STAGES[a.phase].promise, run: () => handleSetPhase(a.phase) })
+      return
+    }
+    const item = data.planItems.find((p) => p.id === a.item_id)
+    if (!item) return
+    confirm({
+      title: `${mv.cta}?`,
+      message: mv.detail,
+      run: async () => { if (await handleSaveItem({ ...item, ...a.patch })) dismiss(mv.id) },
+    })
   }
 
   const headerBar = (
@@ -771,6 +800,16 @@ export default function AllocateView() {
       {headerBar}
       <div style={{ display: 'grid', gap: 14 }}>
         {confirmNode}{toastNode}
+
+      {data.ahead && (
+        <AheadCard
+          ahead={data.ahead}
+          phase={data.phase}
+          debtFreeMonth={data.debtProjection?.debt_free_month ?? null}
+          debtFreeDate={data.debtProjection?.debt_free_date ?? null}
+        />
+      )}
+      <NextMoves moves={(data.moves ?? []).filter((mv) => !dismissed.has(mv.id))} busy={busy} onAct={actOnMove} onDismiss={dismiss} />
 
       {/* Plain Human Income Stream Pills (chronological) */}
       <div className="chip-scroll" style={{ padding: '2px 0' }}>
@@ -1068,6 +1107,8 @@ export default function AllocateView() {
         </div>
       </div>
 
+      {data.planVsActual && <PlanVsActualCard pva={data.planVsActual} phase={data.phase} />}
+
       {data.cycles.length > 0 && data.cycles.every((c) => c.run?.status === 'funded') && (
         <button
           type="button"
@@ -1191,10 +1232,11 @@ export default function AllocateView() {
             funds: data.funds,
             debts: data.debts,
             cycles: data.cycles,
-            debtFreeMonth: (data as any).debtProjection?.debt_free_month ?? null,
+            debtFreeMonth: data.debtProjection?.debt_free_month ?? null,
           }}
           busy={busy}
-          onClose={() => setPlanSheetOpen(false)}
+          startDraft={planDraft}
+          onClose={() => { setPlanSheetOpen(false); setPlanDraft(null) }}
           onSave={handleSaveItem}
           onDelete={(it) => handleDeleteItem(it)}
           onSetPhase={handleSetPhase}

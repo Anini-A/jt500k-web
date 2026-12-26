@@ -1,4 +1,5 @@
 import { checkEngine } from '@/lib/engineCheck'
+import { buildLookAhead, comparePlanToActual, suggestMoves, type SpendTx } from '@/lib/foresight'
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase'
 import { fetchAllRows } from '@/lib/fetchAll'
@@ -308,10 +309,27 @@ export async function GET(req: NextRequest) {
       issue_count: check.issues.length,
     }
 
+    // Foresight: the next paydays, this month against the plan, and the next sensible move.
+    const prevMonth = addMonthsYM(month, -1)
+    const spendTx = await fetchAllRows<SpendTx>(
+      'transactions',
+      'date, type, category, amount',
+      (q) => q.eq('type', 'expense').gte('date', `${prevMonth}-01`).lt('date', `${addMonthsYM(month, 1)}-01`),
+    ).catch(() => [] as SpendTx[])
+    const ahead = buildLookAhead({ today: todayISO, startMonth: ALLOCATION_START_MONTH, streams, planItems, phase, debts: debtBalances, runs: allRuns })
+    const planVsActual = comparePlanToActual({ month, today: todayISO, planItems, phase, transactions: spendTx })
+    const lastPva = prevMonth >= ALLOCATION_START_MONTH
+      ? comparePlanToActual({ month: prevMonth, today: todayISO, planItems, phase, transactions: spendTx })
+      : null
+    const moves = suggestMoves({ month, phase, debts: debtBalances, planItems, funds, ahead, pva: planVsActual, lastPva, benchmarks: benchmarksByCategory, check })
+
     return NextResponse.json({
       today: todayISO,
       month,
       engineCheck,
+      ahead,
+      planVsActual,
+      moves,
       year,
       phase,
       allocation_start_month: hh.allocation_start_month || ALLOCATION_START_MONTH,

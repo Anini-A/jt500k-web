@@ -126,16 +126,19 @@ export default function PlanSheet({
   onSave,
   onDelete,
   onSetPhase,
+  startDraft,
 }: {
   data: PlanData
   busy: boolean
+  /** Open straight into a new line, pre-filled (from a suggested move). */
+  startDraft?: Partial<AllocationPlanItem> | null
   onClose: () => void
   onSave: (item: Partial<AllocationPlanItem>) => Promise<boolean>
   onDelete: (item: AllocationPlanItem) => void
   onSetPhase: (p: AllocationPhase) => void
 }) {
   const { m } = usePrivacy()
-  const [editing, setEditing] = useState<AllocationPlanItem | 'new' | null>(null)
+  const [editing, setEditing] = useState<AllocationPlanItem | 'new' | null>(startDraft ? 'new' : null)
   const check = useMemo(() => runCheck(data), [data])
   const checkGroups = useMemo(() => groupIssues(check.issues), [check])
 
@@ -194,6 +197,7 @@ export default function PlanSheet({
           <PlanLineForm
             key={editing === 'new' ? 'new' : editing.id}
             item={editing === 'new' ? null : editing}
+            draft={editing === 'new' ? startDraft ?? null : null}
             data={data}
             busy={busy}
             onBack={() => setEditing(null)}
@@ -352,8 +356,10 @@ function PlanLineForm({
   onBack,
   onSave,
   onDelete,
+  draft,
 }: {
   item: AllocationPlanItem | null
+  draft?: Partial<AllocationPlanItem> | null
   data: PlanData
   busy: boolean
   onBack: () => void
@@ -369,7 +375,7 @@ function PlanLineForm({
 
   // Read an existing line back into the questions it answers.
   const initial = useMemo(() => {
-    const it = item
+    const it = item ?? (draft?.monthly_amount ? (draft as AllocationPlanItem) : null)
     if (!it) return { often: 'twice' as Often, onceWhen: 'due' as OnceWhen, stream: payStreams[0]?.key ?? '', each: '', due: '' }
     const amt = Number(it.monthly_amount) || 0
     if (it.due_day) return { often: 'once' as Often, onceWhen: 'due' as OnceWhen, stream: payStreams[0]?.key ?? '', each: String(amt), due: String(it.due_day) }
@@ -382,15 +388,15 @@ function PlanLineForm({
     return { often: 'every' as Often, onceWhen: 'due' as OnceWhen, stream: payStreams[0]?.key ?? '', each: String(round2(amt / everyN)), due: '' }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const [name, setName] = useState(item?.name ?? '')
-  const [category, setCategory] = useState(item?.category ?? '')
+  const [name, setName] = useState(item?.name ?? draft?.name ?? '')
+  const [category, setCategory] = useState(item?.category ?? draft?.category ?? '')
   const [often, setOften] = useState<Often>(initial.often)
   const [onceWhen, setOnceWhen] = useState<OnceWhen>(initial.onceWhen)
   const [stream, setStream] = useState(initial.stream)
   const [each, setEach] = useState(initial.each)
   const [due, setDue] = useState(initial.due)
   const [firstAmt, setFirstAmt] = useState(item?.cycle_1_amount != null ? String(item.cycle_1_amount) : '')
-  const [bucket, setBucket] = useState(item?.bucket ?? '')
+  const [bucket, setBucket] = useState(item?.bucket ?? draft?.bucket ?? '')
   const [newBucket, setNewBucket] = useState('')
   const [applies, setApplies] = useState<Applies>(item?.phase ?? 'all')
   const [fundId, setFundId] = useState(item?.linked_fund_id ?? '')
