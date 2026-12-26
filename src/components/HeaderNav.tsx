@@ -39,11 +39,13 @@ export default function HeaderNav({
           <span className="plan-long">Edit Plan</span>
         </button>
       )}
-      <IconPill
-        icon={hidden ? <EyeOff /> : <Eye />}
-        label={hidden ? 'Reveal balances' : 'Hide balances'}
-        onClick={() => { hapticTap(); toggle() }}
-      />
+      {current !== 'allocate' && (
+        <IconPill
+          icon={hidden ? <EyeOff /> : <Eye />}
+          label={hidden ? 'Reveal balances' : 'Hide balances'}
+          onClick={() => { hapticTap(); toggle() }}
+        />
+      )}
       {current !== 'settings' && (
         <IconPill icon={<Settings />} label="Settings" onClick={() => setSettingsOpen(true)} />
       )}
