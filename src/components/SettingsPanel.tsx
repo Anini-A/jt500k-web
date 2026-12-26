@@ -2,12 +2,13 @@
 
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Bell, BellOff, ChevronDown, ChevronRight, Cloud, Download, ExternalLink, Eye, EyeOff, LogOut, RotateCw, Sparkles } from 'lucide-react'
+import { Bell, BellOff, ChevronDown, ChevronRight, Cloud, Route, Download, ExternalLink, Eye, EyeOff, LogOut, RotateCw, Sparkles } from 'lucide-react'
 import { TILT_KEY, enableTilt, disableTilt } from './GlassTilt'
 import { useToast } from './Feedback'
 import { clearClientCaches, getJSON } from '@/lib/fresh'
 import { today } from '@/lib/date'
 import { usePrivacy } from '@/lib/privacy'
+import { STAGES } from '@/lib/stages'
 import { hapticSelect, hapticSuccess, hapticTap } from '@/lib/haptics'
 import { emitMoment } from '@/lib/moments'
 import type { AllocationPhase, AllocationStream } from '@/lib/allocations'
@@ -57,7 +58,6 @@ export default function SettingsPanel() {
   const [saved, setSaved] = useState(false)
 
   const [phase, setPhase] = useState<AllocationPhase>('phase1')
-  const [phaseBusy, setPhaseBusy] = useState(false)
   const [streams, setStreams] = useState<AllocationStream[]>([])
   const [streamDrafts, setStreamDrafts] = useState<Record<string, { amount: string; anchor: string }>>({})
   const [payOpen, setPayOpen] = useState(false)
@@ -118,24 +118,6 @@ export default function SettingsPanel() {
         toast((await res.json().catch(() => ({}))).error || 'Could not save.')
       }
     } finally { setSaving(false) }
-  }
-
-  const switchPhase = async (next: AllocationPhase) => {
-    if (next === phase || phaseBusy) return
-    hapticSelect()
-    setPhaseBusy(true)
-    try {
-      const res = await fetch('/api/allocations', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'set_phase', phase: next }),
-      })
-      if (!res.ok) { toast('Could not update plan mode.'); return }
-      setPhase(next)
-      hapticSuccess()
-      toast(next === 'phase2' ? 'Switched to After-Debt Wealth.' : 'Switched to Debt Attack.')
-      window.dispatchEvent(new CustomEvent('allocation-updated'))
-    } finally { setPhaseBusy(false) }
   }
 
   const saveStreams = async () => {
@@ -236,35 +218,23 @@ export default function SettingsPanel() {
       <section className="settings-group">
         <div className="settings-group-label">2027 plan</div>
         <div className="settings-group-body">
-      {/* Active 2027 Plan Mode */}
-      <div className="vision-row" style={{ display: 'grid', gap: 10 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-          <span style={{ fontSize: 'var(--fs-xs)', fontWeight: 600, color: 'var(--text-muted)' }}>Active 2027 Plan</span>
-          <span style={{ fontSize: 'var(--fs-2xs)', color: 'var(--accent)', fontWeight: 600 }}>
-            {phase === 'phase1' ? 'Paying off debt' : 'Growing wealth'}
-          </span>
+      {/* The plan itself lives in one place (Allocate → 2027 Plan); this opens it. */}
+      <button
+        type="button"
+        className="vision-row settings-row"
+        onClick={() => {
+          hapticTap()
+          window.dispatchEvent(new CustomEvent('open-plan-sheet'))
+          if (window.location.pathname !== '/') router.push('/?plan=1')
+        }}
+      >
+        <span className="settings-icon" style={{ background: 'var(--accent)' }}><Route size={16} /></span>
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <div className="settings-row-title">2027 Plan</div>
+          <div className="settings-row-sub">{STAGES[phase].label}</div>
         </div>
-        <div className="liquid-seg" style={{ width: '100%' }}>
-          <button
-            type="button"
-            disabled={phaseBusy}
-            className={phase === 'phase1' ? 'active' : ''}
-            onClick={() => switchPhase('phase1')}
-            style={{ flex: 1, justifyContent: 'center', fontSize: 'var(--fs-xs)' }}
-          >
-            Debt Attack
-          </button>
-          <button
-            type="button"
-            disabled={phaseBusy}
-            className={phase === 'phase2' ? 'active' : ''}
-            onClick={() => switchPhase('phase2')}
-            style={{ flex: 1, justifyContent: 'center', fontSize: 'var(--fs-xs)' }}
-          >
-            TFSAs &amp; HISA
-          </button>
-        </div>
-      </div>
+        <ChevronRight size={15} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+      </button>
 
       {/* Pay Schedule & Default Deposits */}
       {streams.length > 0 && (

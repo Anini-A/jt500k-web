@@ -3568,3 +3568,96 @@ html { touch-action: manipulation; }
     box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.16), 0 8px 20px -12px rgba(0, 0, 0, 0.6);
   }
 }
+
+/* ══════════════════════════════════════════════════════════════════════════
+   2027 Plan — one plan, two stages, lines grouped by where money goes.
+   Visual grammar: a stage track (the journey), a glance strip (the month),
+   then account cards whose lines read as sentences.
+   ══════════════════════════════════════════════════════════════════════════ */
+.plan-head { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 14px; }
+.plan-head h2 { margin: 0; font-size: var(--fs-title); font-weight: 700; letter-spacing: -0.02em; }
+.plan-head-title { flex: 1; text-align: center; font-size: var(--fs-lg) !important; }
+.plan-back { display: inline-flex; align-items: center; gap: 2px; width: 64px; background: none; border: none; padding: 6px 0; font: inherit; font-size: var(--fs-sm); font-weight: 600; color: var(--accent); cursor: pointer; }
+.plan-body { display: grid; gap: 18px; align-content: start; padding-bottom: 8px; }
+
+/* Stage track */
+.plan-stage { position: relative; display: grid; gap: 14px; padding: 16px; border-radius: 22px; background: var(--surface-1, #fff); box-shadow: inset 0 0 0 1px var(--border); }
+.plan-stage::before { content: ''; position: absolute; left: 31px; top: 40px; height: 34px; width: 2px; border-radius: 2px; background: linear-gradient(var(--accent), var(--border)); }
+.plan-stage-step { display: flex; gap: 12px; align-items: flex-start; opacity: 0.62; }
+.plan-stage-step.is-on, .plan-stage-step.is-done { opacity: 1; }
+.plan-stage-dot { position: relative; z-index: 1; width: 30px; height: 30px; border-radius: 50%; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; font-size: var(--fs-xs); font-weight: 800; color: var(--text-muted); background: var(--surface-1, #fff); box-shadow: inset 0 0 0 2px var(--border); }
+.plan-stage-step.is-on .plan-stage-dot { color: #fff; background: var(--accent); box-shadow: 0 0 0 5px var(--accent-soft); }
+.plan-stage-step.is-done .plan-stage-dot { color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
+.plan-stage-name { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: var(--fs-sm); font-weight: 700; }
+.plan-stage-now { font-size: var(--fs-2xs); font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: var(--accent-ink); background: var(--accent-soft); padding: 2px 8px; border-radius: 999px; }
+.plan-stage-eta { font-size: var(--fs-2xs); font-weight: 600; color: var(--text-muted); }
+.plan-stage-promise { margin-top: 2px; font-size: var(--fs-xs); color: var(--text-muted); line-height: 1.4; }
+.plan-stage-switch { justify-self: start; margin-left: 42px; font-size: var(--fs-xs); padding: 7px 14px; }
+
+/* The month at a glance */
+.plan-glance { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-radius: 18px; overflow: hidden; box-shadow: inset 0 0 0 1px var(--border); }
+.plan-glance > div { display: grid; gap: 3px; padding: 12px 12px; min-width: 0; }
+.plan-glance > div + div { border-left: 1px solid var(--border); }
+.plan-glance span { font-size: var(--fs-2xs); font-weight: 600; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.plan-glance b { font-size: var(--fs-base); font-weight: 750; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.plan-glance b.is-accent { color: var(--accent); }
+
+.plan-add { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 48px; border: none; border-radius: 16px; font: inherit; font-size: var(--fs-sm); font-weight: 700; color: var(--accent-ink); background: var(--accent-soft); box-shadow: inset 0 0 0 1px rgba(16, 185, 129, 0.3); cursor: pointer; transition: transform .3s var(--lg-spring); }
+.plan-add:active { transform: scale(0.97); }
+
+/* Groups and account cards */
+.plan-group { display: grid; gap: 8px; }
+.plan-group-label { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 0 6px; }
+.plan-group-label span { font-size: var(--fs-2xs); font-weight: 800; letter-spacing: .07em; text-transform: uppercase; color: var(--text-muted); }
+.plan-group-label em { font-style: normal; font-size: var(--fs-2xs); color: var(--text-muted); }
+.plan-group-body { display: grid; gap: 10px; }
+.plan-account { border-radius: 20px; background: var(--surface-1, #fff); box-shadow: inset 0 0 0 1px var(--border); overflow: hidden; }
+.plan-account-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding: 13px 16px 9px; }
+.plan-account-name { font-size: var(--fs-sm); font-weight: 750; }
+.plan-account-note { font-size: var(--fs-2xs); color: var(--text-muted); margin-top: 1px; }
+.plan-account-total { font-size: var(--fs-sm); font-weight: 750; color: var(--accent); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.plan-account-total span { font-weight: 600; color: var(--text-muted); font-size: var(--fs-2xs); margin-left: 1px; }
+.plan-account-lines { display: grid; }
+.plan-account-head + .plan-account-lines { border-top: 1px solid var(--border); }
+.plan-line { display: flex; align-items: center; gap: 10px; width: 100%; padding: 11px 12px 11px 16px; background: none; border: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.plan-line + .plan-line { border-top: 1px solid var(--border); }
+.plan-line:active:not(.is-locked) { background: rgba(118, 118, 128, 0.08); }
+.plan-line-name { font-size: var(--fs-sm); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plan-line-when { font-size: var(--fs-2xs); color: var(--text-muted); margin-top: 1px; line-height: 1.35; }
+.plan-line-amt { display: grid; justify-items: end; flex-shrink: 0; font-variant-numeric: tabular-nums; }
+.plan-line-amt b { font-size: var(--fs-sm); font-weight: 700; }
+.plan-line-amt span { font-size: var(--fs-2xs); color: var(--text-muted); }
+.plan-line-chev { color: var(--text-muted); opacity: .6; flex-shrink: 0; }
+.plan-line.is-locked { cursor: default; }
+.plan-line-lock { color: var(--text-muted); flex-shrink: 0; }
+
+/* Line form: one question per block */
+.plan-form { gap: 20px; }
+.plan-q { display: grid; gap: 8px; }
+.plan-q-label { font-size: var(--fs-sm); font-weight: 700; padding-left: 2px; }
+.plan-sub { display: grid; gap: 8px; padding: 12px; border-radius: 16px; background: rgba(118, 118, 128, 0.08); }
+.plan-sub-label { font-size: var(--fs-2xs); font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: .05em; }
+.plan-input.vision-input { height: 46px; font-size: 16px; background: var(--surface-1, #fff); box-shadow: inset 0 0 0 1px var(--border); }
+.plan-input.vision-input:focus { box-shadow: inset 0 0 0 2px var(--accent); }
+.plan-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.plan-chip.vision-pill { padding: 9px 14px; font-size: var(--fs-xs); font-weight: 600; }
+.plan-amount { position: relative; }
+.plan-amount > span { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); font-weight: 700; color: var(--text-muted); pointer-events: none; }
+.plan-amount .plan-input { padding-left: 28px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.plan-hint { margin: 0; font-size: var(--fs-xs); color: var(--text-muted); line-height: 1.4; padding-left: 2px; }
+.plan-hint b { color: var(--text-primary); }
+.plan-advanced-toggle { justify-self: start; display: inline-flex; align-items: center; gap: 6px; background: none; border: none; padding: 2px; font: inherit; font-size: var(--fs-xs); font-weight: 600; color: var(--text-muted); cursor: pointer; }
+.plan-preview { display: grid; gap: 6px; padding: 14px 16px; border-radius: 18px; background: var(--accent-soft); box-shadow: inset 0 0 0 1px rgba(16, 185, 129, 0.28); }
+.plan-preview-head { font-size: var(--fs-2xs); font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--accent-ink); }
+.plan-preview-row { display: flex; justify-content: space-between; gap: 8px; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.plan-preview-row.is-total { border-top: 1px solid rgba(16, 185, 129, 0.3); padding-top: 6px; margin-top: 2px; font-weight: 700; }
+.plan-actions { display: grid; gap: 10px; }
+.plan-save.vision-cta { height: 50px; font-size: var(--fs-base); }
+.plan-delete { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 44px; border: none; border-radius: 14px; background: none; font: inherit; font-size: var(--fs-sm); font-weight: 600; color: var(--expense, #dc2626); cursor: pointer; }
+
+@media (prefers-color-scheme: dark) {
+  .plan-stage, .plan-account { background: rgba(255, 255, 255, 0.04); }
+  .plan-stage-dot { background: #1b1e25; }
+  .plan-input.vision-input { background: rgba(255, 255, 255, 0.06); }
+}
+.plan-stage-switch.vision-pill { box-shadow: inset 0 0 0 1px var(--border); background: transparent; color: var(--text-primary); font-weight: 600; }

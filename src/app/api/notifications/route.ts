@@ -215,8 +215,8 @@ export async function GET() {
         severity: 'info',
         kind: 'action',
         dismissible: false,
-        title: 'Debt-free! Switch to After-Debt Plan',
-        detail: `All non-mortgage debt is $0 — unlock ${money(Math.round(proj.monthly_unlocked))}/mo for TFSAs, Travel & HISA in Edit Plan.`,
+        title: 'Debt-free! Move to Stage 2 · Build wealth',
+        detail: `All non-mortgage debt is $0 — unlock ${money(Math.round(proj.monthly_unlocked))}/mo for TFSAs, Travel & HISA in the 2027 Plan.`,
       })
     } else if (phase === 'phase1' && totalDebtLeft > 0.009 && proj.debt_free_month) {
       const nextDebt = proj.debts

@@ -398,4 +398,12 @@ describe('allocations.projectDebtPayoff & computeRespLifetime', () => {
     assert.equal(status.unmatched_remaining, 6362.66)
     assert.equal(status.dial_back_year, 2031)
   })
+  it('splits a per-person line only across that person\'s paydays (Girl\'s trip $100 × AJ pay)', () => {
+    const jan = generateMonthCycles('2027-01', STREAMS)
+    const trip: AllocationPlanItem = { id: 'gt', phase: 'all', stream_key: 'jean_living', name: "Girl's trip", category: 'Travel', bucket: 'Travel Saving', monthly_amount: 200, due_day: null, split_rule: 'auto', cycle_1_amount: null, linked_debt_name: null, linked_fund_id: null, linked_registered: null, sort: 86, active: true, notes: null }
+    const map = computeMonthProposals({ month: '2027-01', cycles: jan, planItems: [...PLAN, trip], phase: 'phase1', debts: LIVE_DEBTS })
+    const tripBy = jan.filter((c) => c.role !== 'ccb').map((c) => ({ stream: c.stream_key, amt: map[c.cycle_key].transfers.filter((t) => t.item_id === 'gt').reduce((s, t) => s + t.amount, 0) }))
+    for (const r of tripBy) assert.equal(r.amt, r.stream === 'jean_living' ? 100 : 0)
+    assert.equal(round2(tripBy.reduce((s, r) => s + r.amt, 0)), 200)
+  })
 })

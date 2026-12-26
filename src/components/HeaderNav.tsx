@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { BarChart3, Settings } from 'lucide-react'
 import { useLockScroll } from '@/lib/lockScroll'
@@ -12,6 +12,12 @@ import type { PageKey } from '@/lib/nav'
 export default function HeaderNav({ current }: { current: PageKey | 'settings' }) {
   const [settingsOpen, setSettingsOpen] = useState(false)
   useLockScroll(settingsOpen)
+  // Settings → "2027 Plan" hands off to Allocate's plan sheet; get out of the way.
+  useEffect(() => {
+    const close = () => setSettingsOpen(false)
+    window.addEventListener('open-plan-sheet', close)
+    return () => window.removeEventListener('open-plan-sheet', close)
+  }, [])
 
   return (
     <div style={{ display: 'flex', gap: 6, flexWrap: 'nowrap', justifyContent: 'flex-end', alignItems: 'center' }}>

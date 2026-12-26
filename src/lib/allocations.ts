@@ -752,6 +752,27 @@ export function computeMonthProposals(opts: {
     for (const it of steadyItems) {
       const amt = round2(it.monthly_amount)
       if (amt <= 0) continue
+      // A line tied to one person's paycheque ("$100 from each AJ pay") is split evenly
+      // across only that stream's regular paydays this month. 'household' = everyone.
+      const ownIdx = it.stream_key && it.stream_key !== 'household'
+        ? regular.map((c, idx) => (c.stream_key === it.stream_key ? idx : -1)).filter((idx) => idx >= 0)
+        : []
+      if (ownIdx.length > 0 && (it.split_rule === 'auto' || it.split_rule === '50_50')) {
+        const shares = splitEvenly(amt, ownIdx.length)
+        const who = regular[ownIdx[0]].stream_name
+        shares.forEach((share, j) => {
+          if (share > 0) {
+            slotAssignments[ownIdx[j]].push({
+              item: it,
+              amount: share,
+              isDated: false,
+              isPhase2Goal: false,
+              rule: ownIdx.length === 1 ? `${who} payday` : `Each ${who} (÷${ownIdx.length})`,
+            })
+          }
+        })
+        continue
+      }
       if (it.split_rule === 'cycle_1') {
         slotAssignments[0].push({ item: it, amount: amt, isDated: false, isPhase2Goal: false, rule: 'Start of month' })
       } else if (it.split_rule === 'cycle_2') {
