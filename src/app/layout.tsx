@@ -5,6 +5,7 @@ import BottomNav from '@/components/BottomNav'
 import AddTransactionButton from '@/components/AddTransactionButton'
 import MomentBanner from '@/components/MomentBanner'
 import CapacitorInit from '@/components/CapacitorInit'
+import SheetGestures from '@/components/SheetGestures'
 import './globals.css'
 
 // Geometric grotesque in the same family of shapes as the Wealthsimple brand sans,
@@ -28,7 +29,7 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   themeColor: [
     { media: '(prefers-color-scheme: light)', color: '#dfe3ea' },
-    { media: '(prefers-color-scheme: dark)', color: '#121419' },
+    { media: '(prefers-color-scheme: dark)', color: '#07080b' },
   ],
   width: 'device-width',
   initialScale: 1,
@@ -48,6 +49,7 @@ export default function RootLayout({
         <AddTransactionButton trigger={false} />
         <BottomNav />
         <CapacitorInit />
+        <SheetGestures />
         <Analytics />
       </body>
     </html>

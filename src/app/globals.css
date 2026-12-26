@@ -75,8 +75,8 @@
 @media (prefers-color-scheme: dark) {
   :root {
     /* Option B — Apple visionOS "Spatial Frosted Glass" (Dark) */
-    --surface-1: #1c1f26;
-    --page-plane: #121419;
+    --surface-1: #14161b;
+    --page-plane: #07080b;
     --text-primary: #f5f5f7;
     --text-secondary: rgba(245, 245, 247, 0.74);
     --text-muted: rgba(245, 245, 247, 0.62);
@@ -121,7 +121,7 @@
     --kpi-bg: rgba(255, 255, 255, 0.065);
     --seg-track: rgba(255, 255, 255, 0.09);
     --seg-thumb: rgba(255, 255, 255, 0.22);
-    --header-bg: rgba(18, 20, 25, 0.85);
+    --header-bg: rgba(7, 8, 11, 0.85);
     --glass-specular: none;
     --glass-rim: inset 0 -1px 1px rgba(255, 255, 255, 0.06);
   }
@@ -393,7 +393,7 @@ a:hover {
       radial-gradient(900px 660px at 50% -8%, rgba(148, 163, 184, 0.22), transparent 68%),
       radial-gradient(760px 620px at 16% 52%, rgba(99, 102, 241, 0.16), transparent 70%),
       radial-gradient(720px 600px at 86% 78%, rgba(52, 211, 153, 0.12), transparent 70%),
-      #121419;
+      #07080b;
   }
   .bg-aurora::after { background: none; }
 }
@@ -2795,3 +2795,234 @@ input[type="date"]::-webkit-datetime-edit {
 @media (prefers-reduced-motion: reduce) {
   .modal-card.glass.gemini-sheet, .gemini-pulse-dot { animation: none; }
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   Liquid Glass layer (iOS 26 style)
+   Rule of thumb, same as Apple's: glass is for the CONTROLS layer (nav dock, Ask
+   button, round header buttons, segmented pills, the action tray). Content (cards,
+   rows) stays calm and mostly solid so the controls read as floating above it.
+   Safari/PWA can't do true refraction (SVG displacement inside backdrop-filter is
+   Chromium-only), so this is the layered approximation: strong blur + saturation,
+   a lit gradient body, a bright specular rim, an inner glow, and springy motion.
+   ═══════════════════════════════════════════════════════════════════════════ */
+:root {
+  --lg-body: linear-gradient(155deg, rgba(255, 255, 255, 0.70), rgba(255, 255, 255, 0.34) 52%, rgba(255, 255, 255, 0.50));
+  --lg-rim:
+    inset 1.5px 1.5px 0 rgba(255, 255, 255, 0.95),
+    inset -1px -1px 0 rgba(255, 255, 255, 0.40),
+    inset 0 0 16px rgba(255, 255, 255, 0.38);
+  --lg-lift: 0 16px 36px -14px rgba(15, 23, 42, 0.30), 0 2px 6px rgba(15, 23, 42, 0.06);
+  --lg-blur: blur(32px) saturate(200%) brightness(1.04);
+  --lg-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0) 46%);
+  --lg-chip: rgba(255, 255, 255, 0.94);
+  --lg-chip-shadow: 0 6px 18px -8px rgba(15, 23, 42, 0.30), inset 0 1px 0 #ffffff;
+  --lg-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --dock-clear: calc(max(10px, calc(env(safe-area-inset-bottom, 0px) - 6px)) + 56px + 14px);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --lg-body: linear-gradient(155deg, rgba(255, 255, 255, 0.20), rgba(255, 255, 255, 0.06) 52%, rgba(255, 255, 255, 0.12));
+    --lg-rim:
+      inset 1.5px 1.5px 0 rgba(255, 255, 255, 0.36),
+      inset -1px -1px 0 rgba(255, 255, 255, 0.08),
+      inset 0 0 16px rgba(255, 255, 255, 0.07);
+    --lg-lift: 0 18px 40px -14px rgba(0, 0, 0, 0.75), 0 2px 6px rgba(0, 0, 0, 0.30);
+    --lg-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.20), rgba(255, 255, 255, 0) 46%);
+    --lg-chip: rgba(255, 255, 255, 0.24);
+    --lg-chip-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.42), inset 0 0 12px rgba(255, 255, 255, 0.10);
+  }
+}
+
+/* ── 1. Controls layer: dock, header buttons, segmented pills ── */
+.nav-pill,
+.icon-pill:not(.accent),
+.page-segs,
+.liquid-seg,
+.allocate-tray {
+  background: var(--lg-body), rgba(255, 255, 255, 0.28);
+  -webkit-backdrop-filter: var(--lg-blur);
+  backdrop-filter: var(--lg-blur);
+  box-shadow: var(--lg-lift), var(--lg-rim);
+}
+@media (prefers-color-scheme: dark) {
+  .nav-pill,
+  .icon-pill:not(.accent),
+  .page-segs,
+  .liquid-seg,
+  .allocate-tray {
+    background: var(--lg-body), rgba(34, 38, 48, 0.55);
+  }
+}
+
+/* Dock: top specular sheen + a single indicator chip that slides between tabs */
+.nav-pill { position: relative; }
+.nav-pill::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--lg-sheen);
+  opacity: 0.8;
+  pointer-events: none;
+}
+.nav-pill button { position: relative; z-index: 1; transition: color 0.2s ease, transform 0.45s var(--lg-spring); }
+.nav-pill button.active { background: transparent; box-shadow: none; }
+.nav-pill .nav-indicator {
+  position: absolute;
+  z-index: 0;
+  top: 5px;
+  bottom: 5px;
+  left: 5px;
+  width: calc((100% - 14px) / 3);
+  border-radius: 999px;
+  background: var(--lg-chip);
+  box-shadow: var(--lg-chip-shadow);
+  transform: translateX(calc(var(--i, 0) * (100% + 2px)));
+  transition: transform 0.55s var(--lg-spring);
+  will-change: transform;
+  pointer-events: none;
+}
+.nav-pill button:active { transform: scale(0.92); }
+
+/* Ask button: tinted glass, not a flat black disc */
+.nav-fab {
+  background: linear-gradient(160deg, rgba(48, 53, 66, 0.90), rgba(14, 16, 22, 0.94));
+  -webkit-backdrop-filter: var(--lg-blur);
+  backdrop-filter: var(--lg-blur);
+  box-shadow: 0 14px 30px -12px rgba(0, 0, 0, 0.55),
+    inset 1.5px 1.5px 0 rgba(255, 255, 255, 0.30), inset -1px -1px 0 rgba(255, 255, 255, 0.06), inset 0 0 14px rgba(255, 255, 255, 0.07);
+  transition: transform 0.45s var(--lg-spring);
+  position: relative;
+}
+.nav-fab::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.30), rgba(255, 255, 255, 0) 48%);
+  pointer-events: none;
+}
+.nav-fab:active { transform: scale(0.93); }
+@media (prefers-color-scheme: dark) {
+  .nav-fab {
+    background: linear-gradient(160deg, rgba(255, 255, 255, 0.96), rgba(214, 220, 232, 0.88));
+    box-shadow: 0 14px 30px -12px rgba(0, 0, 0, 0.7),
+      inset 1.5px 1.5px 0 rgba(255, 255, 255, 1), inset -1px -1px 0 rgba(255, 255, 255, 0.5), inset 0 0 14px rgba(255, 255, 255, 0.5);
+  }
+  .nav-fab::before { background: linear-gradient(180deg, rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0) 48%); }
+}
+
+/* Round header buttons: 44pt target, springy press */
+.icon-pill { width: 44px; height: 44px; transition: transform 0.45s var(--lg-spring), box-shadow 0.24s ease; }
+.icon-pill:active { transform: scale(0.90); }
+.icon-pill:hover { transform: none; }
+.icon-pill:not(.accent)::before { background: var(--lg-sheen); opacity: 0.8; }
+
+/* Pills inside content: lit capsule when active, light rim otherwise (no blur — there can be dozens) */
+.vision-pill { position: relative; transition: transform 0.4s var(--lg-spring), background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease; }
+.vision-pill:active { transform: scale(0.94); }
+.vision-pill::after { content: ''; position: absolute; inset: -6px -2px; }   /* 44pt touch target, no layout change */
+.vision-pill.active,
+.liquid-seg button.active,
+.page-seg.active {
+  background: var(--lg-chip);
+  box-shadow: var(--lg-chip-shadow);
+}
+
+/* Action tray: the Mark-allocated CTA floats above the dock while the list scrolls */
+.allocate-tray {
+  position: sticky;
+  bottom: var(--dock-clear);
+  z-index: 5;
+  display: grid;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 28px;
+}
+
+/* ── 2. Content layer: calm, mostly solid, no stacked blur ── */
+.card,
+.liquid-card,
+.vision-card {
+  background: rgba(255, 255, 255, 0.82);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 14px 30px -20px rgba(15, 23, 42, 0.16), inset 0 0 0 1px rgba(255, 255, 255, 0.75);
+}
+.vision-row,
+.liquid-well,
+.bucket-tile {
+  background: rgba(22, 24, 29, 0.04);
+  box-shadow: none;
+}
+@media (prefers-color-scheme: dark) {
+  .card,
+  .liquid-card,
+  .vision-card {
+    background: rgba(24, 27, 34, 0.94);
+    box-shadow: 0 16px 34px -20px rgba(0, 0, 0, 0.8), inset 0 0 0 1px rgba(255, 255, 255, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  }
+  .vision-row,
+  .liquid-well,
+  .bucket-tile {
+    background: rgba(255, 255, 255, 0.05);
+    box-shadow: none;
+  }
+}
+
+/* ── 3. Allocate focus: next-up row, settled done rows, progress ring ── */
+.vision-row--checked { opacity: 0.62; }
+.vision-row--next {
+  background: rgba(var(--accent-rgb), 0.08);
+  box-shadow: inset 0 0 0 1.5px rgba(var(--accent-rgb), 0.5);
+}
+.vision-chk { position: relative; transition: all 0.4s var(--lg-spring); }
+.vision-chk::after { content: ''; position: absolute; inset: -10px; }              /* 44pt touch target */
+.progress-ring { flex-shrink: 0; transform: rotate(-90deg); }
+.progress-ring circle { fill: none; stroke-width: 3.2; }
+.progress-ring .track { stroke: rgba(148, 163, 184, 0.30); }
+.progress-ring .arc { stroke: var(--accent); stroke-linecap: round; transition: stroke-dashoffset 0.6s var(--lg-spring); }
+
+/* ── 4. Fallbacks ── */
+@media (prefers-reduced-transparency: reduce) {
+  .nav-pill,
+  .icon-pill:not(.accent),
+  .page-segs,
+  .liquid-seg,
+  .allocate-tray,
+  .nav-fab {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: var(--surface-1);
+  }
+  .nav-pill::before,
+  .nav-fab::before { display: none; }
+  .nav-fab { background: #16181d; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nav-pill .nav-indicator,
+  .nav-pill button,
+  .nav-fab,
+  .icon-pill,
+  .vision-pill,
+  .vision-chk,
+  .progress-ring .arc { transition: none; }
+}
+
+/* ── Scroll-edge effect: content softly blurs out under the floating header buttons
+   (iOS 26 style) instead of colliding with them. Pure overlay, never intercepts touches. ── */
+body::after {
+  content: '';
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: calc(env(safe-area-inset-top, 0px) + 78px);
+  z-index: 60;
+  pointer-events: none;
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  -webkit-mask-image: linear-gradient(#000 38%, transparent);
+  mask-image: linear-gradient(#000 38%, transparent);
+}
+@media (prefers-reduced-transparency: reduce) { body::after { display: none; } }

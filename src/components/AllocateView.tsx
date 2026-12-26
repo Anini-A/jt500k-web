@@ -38,6 +38,22 @@ const money = (n: number) =>
     maximumFractionDigits: 2,
   })
 
+// Transfer rows always show cents ($762.20, $300.00) so the column lines up.
+const money2 = (n: number) =>
+  n.toLocaleString('en-CA', { style: 'currency', currency: 'CAD', minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+function ProgressRing({ done, total }: { done: number; total: number }) {
+  const r = 9
+  const c = 2 * Math.PI * r
+  const pct = total > 0 ? Math.min(1, done / total) : 0
+  return (
+    <svg className="progress-ring" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+      <circle className="track" cx="12" cy="12" r={r} />
+      <circle className="arc" cx="12" cy="12" r={r} strokeDasharray={c} strokeDashoffset={c * (1 - pct)} />
+    </svg>
+  )
+}
+
 const LEFTOVER_RULES_KEY = 'jt500k_leftover_rules_v1'
 const HUB_SET = new Set<string>(SPENDING_HUBS)
 type PlanTab = 'accounts' | 'goals'
@@ -284,6 +300,8 @@ export default function AllocateView() {
   }, [baseProposal, data, isFundedLocked, leftoverInputs, leftoverModes, bucketOverrides, debtsBeforeActive])
 
   const allChecked = !!proposal && proposal.buckets.length > 0 && proposal.buckets.every((b) => checkedBuckets.has(b.bucket))
+  // First transfer not yet ticked: it gets the accent outline so there's always an obvious 'next'.
+  const nextBucketKey = proposal?.buckets.find((b) => !checkedBuckets.has(b.bucket))?.bucket ?? null
   const checkedSum = proposal
     ? round2(proposal.buckets.filter((b) => checkedBuckets.has(b.bucket)).reduce((s, b) => s + b.amount, 0))
     : 0
@@ -677,9 +695,10 @@ export default function AllocateView() {
         {!isFundedLocked && proposal.buckets.length > 0 && (
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0 4px', fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>
             <span>Transfers</span>
-            <span style={{ fontWeight: 600, color: allChecked ? 'var(--accent)' : 'var(--text-muted)' }}>
-              {checkedBuckets.size} of {proposal.buckets.length} checked
-              {checkedBuckets.size > 0 && !allChecked ? ` · ${m(money(checkedSum))}` : ''}
+            <span style={{ fontWeight: 600, color: allChecked ? 'var(--accent)' : 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+              <ProgressRing done={checkedBuckets.size} total={proposal.buckets.length} />
+              {checkedBuckets.size} of {proposal.buckets.length} done
+              {checkedBuckets.size > 0 && !allChecked ? ` · ${m(money2(checkedSum))}` : ''}
             </span>
           </div>
         )}
@@ -688,6 +707,7 @@ export default function AllocateView() {
         <div style={{ display: 'grid', gap: 8 }}>
           {proposal.buckets.map((b) => {
             const checked = checkedBuckets.has(b.bucket) || isFundedLocked
+            const isNext = !isFundedLocked && !checked && b.bucket === nextBucketKey
             const open = expandedBucket === b.bucket
             const isHub = HUB_SET.has(b.bucket) && !b.is_sweep
             const isSweep = !!b.is_sweep
@@ -695,10 +715,10 @@ export default function AllocateView() {
             const loNum = round2(Math.max(0, parseFloat(loRaw) || 0))
             const loMode: LeftoverMode = leftoverModes[b.bucket] ?? DEFAULT_LEFTOVER_MODE[b.bucket] ?? 'roll_over'
             const hasManual = bucketOverrides[b.bucket] !== undefined && bucketOverrides[b.bucket].trim() !== ''
-            const valStr = hasManual ? bucketOverrides[b.bucket] : String(b.amount)
+            const valStr = hasManual ? bucketOverrides[b.bucket] : b.amount.toFixed(2)
 
             return (
-              <div key={b.bucket} className={`vision-row${checked ? ' vision-row--checked' : ''}`} style={{ display: 'grid', gap: open ? 10 : 0 }}>
+              <div key={b.bucket} className={`vision-row${checked ? ' vision-row--checked' : ''}${isNext ? ' vision-row--next' : ''}`} style={{ display: 'grid', gap: open ? 10 : 0 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
                   <button
                     type="button"
@@ -767,9 +787,11 @@ export default function AllocateView() {
 
                   {isFundedLocked || isSweep ? (
                     <span style={{ fontSize: 'var(--fs-base)', fontWeight: 700, flexShrink: 0 }}>
-                      {m(money(b.amount))}
+                      {m(money2(b.amount))}
                     </span>
                   ) : (
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
+                    <span style={{ fontSize: 'var(--fs-base)', fontWeight: 700, color: 'var(--text-muted)' }}>$</span>
                     <input
                       type="number"
                       step="0.01"
@@ -778,7 +800,8 @@ export default function AllocateView() {
                       onChange={(e) => setBucketOverrides((prev) => ({ ...prev, [b.bucket]: e.target.value }))}
                       aria-label={`Amount for ${b.bucket}`}
                       style={{
-                        width: 96,
+                        width: `${Math.max(5, valStr.length + 0.6)}ch`,
+                        maxWidth: 120,
                         background: 'transparent',
                         border: 'none',
                         borderBottom: '1px solid transparent',
@@ -791,6 +814,7 @@ export default function AllocateView() {
                         padding: '2px 0',
                       }}
                     />
+                    </span>
                   )}
                 </div>
 
@@ -886,7 +910,9 @@ export default function AllocateView() {
           })}
         </div>
 
-        {/* Primary Monochrome Action — supports full, staged partial, and close-with-checked */}
+        {/* Primary Monochrome Action — supports full, staged partial, and close-with-checked.
+            Floats above the dock as a glass tray while the list scrolls. */}
+        <div className={isFundedLocked ? undefined : 'allocate-tray'}>
         {isFundedLocked ? (
           <div style={{ display: 'flex', gap: 8, justifyContent: 'center', paddingTop: 2 }}>
             <button className="vision-pill" onClick={() => setEditingFunded(true)} style={{ fontSize: 'var(--fs-xs)' }}>
@@ -957,6 +983,7 @@ export default function AllocateView() {
             </div>
           </div>
         )}
+        </div>
       </div>
 
       {data.cycles.length > 0 && data.cycles.every((c) => c.run?.status === 'funded') && (

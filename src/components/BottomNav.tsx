@@ -43,7 +43,8 @@ export default function BottomNav() {
   return (
     <>
       <nav className="bottom-nav" aria-label="Sections">
-        <div className="nav-pill">
+        <div className="nav-pill" style={{ ['--i' as string]: PAGE_POS[current] }}>
+          <span className="nav-indicator" aria-hidden="true" />
           {ITEMS.map((it) => {
             const Icon = it.Icon
             const active = it.key === current
