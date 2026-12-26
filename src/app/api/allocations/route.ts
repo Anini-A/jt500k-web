@@ -1,3 +1,4 @@
+import { checkEngine } from '@/lib/engineCheck'
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase'
 import { fetchAllRows } from '@/lib/fetchAll'
@@ -294,9 +295,23 @@ export async function GET(req: NextRequest) {
       }
     }
 
+    // Play the plan forward 12 months from this month and prove every rule holds.
+    const check = checkEngine({ startMonth: month, months: 12, streams, planItems, debts: debtBalances, phase })
+    const engineCheck = {
+      ok: check.ok,
+      from: month,
+      to: addMonthsYM(month, 11),
+      paydays: check.paydays,
+      debt_free_month: check.debt_free_month,
+      stage2_month: check.stage2_month,
+      issues: check.issues.slice(0, 30),
+      issue_count: check.issues.length,
+    }
+
     return NextResponse.json({
       today: todayISO,
       month,
+      engineCheck,
       year,
       phase,
       allocation_start_month: hh.allocation_start_month || ALLOCATION_START_MONTH,

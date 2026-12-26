@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ChevronLeft, ChevronRight, Lock, Plus, Trash2 } from 'lucide-react'
+import { AlertTriangle, ChevronLeft, ChevronRight, Lock, Plus, ShieldCheck, Trash2 } from 'lucide-react'
+import { checkEngine, type EngineCheckResult, type EngineIssue } from '@/lib/engineCheck'
 import { getJSON, cachedValue } from '@/lib/fresh'
 import { hapticSelect, hapticTap } from '@/lib/haptics'
 import { usePrivacy } from '@/lib/privacy'
@@ -53,6 +54,35 @@ const ACCOUNT_NOTES: Record<string, string> = {
   TFSA: 'Tax-free investing',
 }
 const ACCOUNT_ORDER = ALL_PLAN_BUCKETS as readonly string[]
+
+// Play the plan forward a year from this month with the real engine.
+function runCheck(data: PlanData, planItems: AllocationPlanItem[] = data.planItems): EngineCheckResult {
+  return checkEngine({ startMonth: data.month, months: 12, streams: data.streams, planItems, debts: data.debts, phase: data.phase })
+}
+const issueKey = (i: EngineIssue) => `${i.kind}|${i.line ?? ''}`
+// One row per problem, not per month: "Mortgage got $0 of $1,340 · 12 months".
+function groupIssues(issues: EngineIssue[]) {
+  const map = new Map<string, { first: EngineIssue; months: Set<string>; count: number }>()
+  for (const i of issues) {
+    const g = map.get(issueKey(i)) ?? { first: i, months: new Set<string>(), count: 0 }
+    g.months.add(i.month)
+    g.count++
+    map.set(issueKey(i), g)
+  }
+  return [...map.values()].map((g) => {
+    const more = g.months.size > 1 ? `${g.months.size} months` : g.count > 1 ? `${g.count} paydays` : ''
+    return {
+    text: more ? g.first.message.replace(/\.$/, '') : g.first.message,
+    more,
+    soft: g.first.kind === 'underfunded' || g.first.kind === 'shortfall' || g.first.kind === 'unreachable_due',
+    }
+  })
+}
+const monthSpan = (from: string, months: number) => {
+  const to = new Date(Number(from.slice(0, 4)), Number(from.slice(5, 7)) - 1 + months - 1, 1)
+  const toYM = `${to.getFullYear()}-${String(to.getMonth() + 1).padStart(2, '0')}`
+  return `${monthShortLabel(from)}–${monthShortLabel(toYM)} ${toYM.slice(0, 4)}`
+}
 
 const isAutomatic = (it: AllocationPlanItem) =>
   it.split_rule === 'debt_snowball' || it.split_rule === 'flex_remainder' || it.linked_debt_name === '*snowball*'
@@ -106,6 +136,8 @@ export default function PlanSheet({
 }) {
   const { m } = usePrivacy()
   const [editing, setEditing] = useState<AllocationPlanItem | 'new' | null>(null)
+  const check = useMemo(() => runCheck(data), [data])
+  const checkGroups = useMemo(() => groupIssues(check.issues), [check])
 
   const items = data.planItems.filter((p) => p.active)
   const everyMonth = items.filter((p) => p.phase === 'all' && !isAutomatic(p) && !isCcb(p))
@@ -213,6 +245,25 @@ export default function PlanSheet({
                 <div><span>Comes in</span><b>{m(money(income))}</b></div>
                 <div><span>Planned</span><b>{m(money(committed))}</b></div>
                 <div><span>{data.phase === 'phase1' ? 'Left for debt' : 'Left to invest'}</span><b className="is-accent">{m(money(leftover))}</b></div>
+              </section>
+
+              {/* The engine, checked: every payday of the next 12 months against every rule */}
+              <section className={`plan-check${check.ok ? ' is-ok' : ' is-warn'}`}>
+                <span className="plan-check-icon">{check.ok ? <ShieldCheck size={18} /> : <AlertTriangle size={18} />}</span>
+                <div style={{ minWidth: 0 }}>
+                  <div className="plan-check-title">{check.ok ? 'Plan checked — holds all year' : `${checkGroups.length} thing${checkGroups.length === 1 ? '' : 's'} to look at`}</div>
+                  <div className="plan-check-sub">
+                    {monthSpan(data.month, check.months)} · {check.paydays} paydays
+                    {check.ok ? ' · every bill before its due day, every dollar placed' : ''}
+                  </div>
+                  {!check.ok && (
+                    <ul className="plan-check-list">
+                      {checkGroups.slice(0, 4).map((g, idx) => (
+                        <li key={idx}>{g.text}{g.more && <span> · {g.more}</span>}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
               </section>
 
               <button type="button" className="plan-add" onClick={() => { hapticSelect(); setEditing('new') }}>
@@ -408,6 +459,17 @@ function PlanLineForm({
     return { note: null as string | null, rows }
   }, [name, category, often, onceWhen, stream, each, due, firstAmt, bucket, newBucket, applies, fundId, debtName]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Look ahead: what this line would change across the next 12 months, versus the plan as it is.
+  const baseCheck = useMemo(() => runCheck(data), [data])
+  const ahead = useMemo(() => {
+    if (!finalBucket || monthly <= 0) return null
+    const draft = { ...(item ?? {}), ...build(), id: item?.id ?? '__draft__', active: true, sort: item?.sort ?? 999 } as AllocationPlanItem
+    const res = runCheck(data, [...data.planItems.filter((p) => p.id !== draft.id), draft])
+    const before = new Set(baseCheck.issues.map(issueKey))
+    const fresh = res.issues.filter((i) => !before.has(issueKey(i)))
+    return { res, groups: groupIssues(fresh) }
+  }, [baseCheck, name, category, often, onceWhen, stream, each, due, firstAmt, bucket, newBucket, applies, fundId, debtName]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const valid = !!name.trim() && !!finalBucket && monthly > 0 && (often !== 'once' || onceWhen !== 'due' || !!due) && (often !== 'room' || !!debtName)
 
   const Chip = ({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) => (
@@ -557,6 +619,28 @@ function PlanLineForm({
             ) : (
               <div className="plan-hint">Nothing is scheduled this month.</div>
             )}
+          </section>
+        )}
+
+        {ahead && (
+          <section className={`plan-check is-compact${ahead.groups.length ? ' is-warn' : ' is-ok'}`}>
+            <span className="plan-check-icon">{ahead.groups.length ? <AlertTriangle size={16} /> : <ShieldCheck size={16} />}</span>
+            <div style={{ minWidth: 0 }}>
+              <div className="plan-check-title">
+                {ahead.groups.length ? 'This line would cause trouble' : `Fits every payday through ${monthSpan(data.month, ahead.res.months).split('–')[1]}`}
+              </div>
+              {ahead.groups.length > 0 ? (
+                <ul className="plan-check-list">
+                  {ahead.groups.slice(0, 3).map((g, idx) => <li key={idx}>{g.text}{g.more && <span> · {g.more}</span>}</li>)}
+                </ul>
+              ) : (
+                <div className="plan-check-sub">
+                  {ahead.res.debt_free_month && data.phase === 'phase1'
+                    ? `Debt-free ${monthShortLabel(ahead.res.debt_free_month)} ${ahead.res.debt_free_month.slice(0, 4)}${baseCheck.debt_free_month && baseCheck.debt_free_month !== ahead.res.debt_free_month ? ` (was ${monthShortLabel(baseCheck.debt_free_month)})` : ''}`
+                    : 'Every bill on time, every dollar placed.'}
+                </div>
+              )}
+            </div>
           </section>
         )}
 

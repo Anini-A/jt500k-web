@@ -3661,3 +3661,22 @@ html { touch-action: manipulation; }
   .plan-input.vision-input { background: rgba(255, 255, 255, 0.06); }
 }
 .plan-stage-switch.vision-pill { box-shadow: inset 0 0 0 1px var(--border); background: transparent; color: var(--text-primary); font-weight: 600; }
+
+/* Engine check — the plan proven against every payday ahead */
+.plan-check { display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: start; padding: 14px 16px; border-radius: 18px; background: var(--surface-1, #fff); box-shadow: inset 0 0 0 1px var(--border); }
+.plan-check.is-compact { padding: 12px 14px; border-radius: 16px; gap: 10px; }
+.plan-check-icon { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; }
+.plan-check.is-compact .plan-check-icon { width: 28px; height: 28px; border-radius: 9px; }
+.plan-check.is-ok .plan-check-icon { background: rgba(22, 163, 74, 0.12); color: #15803d; }
+.plan-check.is-warn { box-shadow: inset 0 0 0 1px rgba(217, 119, 6, 0.35); background: rgba(245, 158, 11, 0.06); }
+.plan-check.is-warn .plan-check-icon { background: rgba(245, 158, 11, 0.16); color: #b45309; }
+.plan-check-title { font-size: var(--fs-sm); font-weight: 750; color: var(--text-primary); line-height: 1.3; }
+.plan-check-sub { font-size: var(--fs-2xs); color: var(--text-muted); margin-top: 2px; line-height: 1.35; }
+.plan-check-list { margin: 6px 0 0; padding: 0 0 0 16px; font-size: 13px; color: var(--text-primary); line-height: 1.4; display: grid; gap: 3px; }
+.plan-check-list span { color: var(--text-muted); }
+@media (prefers-color-scheme: dark) {
+  .plan-check { background: rgba(255, 255, 255, 0.04); }
+  .plan-check.is-ok .plan-check-icon { color: #4ade80; background: rgba(74, 222, 128, 0.14); }
+  .plan-check.is-warn { background: rgba(245, 158, 11, 0.08); }
+  .plan-check.is-warn .plan-check-icon { color: #fbbf24; }
+}

@@ -730,7 +730,7 @@ export function computeMonthProposals(opts: {
 
   for (const it of householdItems) {
     if (it.id === snowballItem?.id || it.id === flexSweepItem?.id) continue
-    if (it.phase === 'phase2' && !it.linked_debt_name) {
+    if (it.phase === 'phase2' && !it.linked_debt_name && it.due_day == null) {
       phase2GoalItems.push(it)
     } else if (it.due_day != null) {
       datedItems.push(it)
@@ -748,67 +748,47 @@ export function computeMonthProposals(opts: {
     return Math.max(0, round2(opts.incomesByCycleKey?.[c.cycle_key] ?? (run ? run.actual_income : c.default_amount)))
   })
 
+  // A line tied to one person's paycheque may only ever sit on that person's paydays.
+  const ownSlots = (it: AllocationPlanItem): number[] | null => {
+    if (!it.stream_key || it.stream_key === 'household' || it.stream_key === 'ccb') return null
+    const idx = regular.map((c, k) => (c.stream_key === it.stream_key ? k : -1)).filter((k) => k >= 0)
+    return idx.length > 0 ? idx : null
+  }
+
   if (R > 0) {
     for (const it of steadyItems) {
       const amt = round2(it.monthly_amount)
       if (amt <= 0) continue
-      // A line tied to one person's paycheque ("$100 from each AJ pay") is split evenly
-      // across only that stream's regular paydays this month. 'household' = everyone.
-      const ownIdx = it.stream_key && it.stream_key !== 'household'
-        ? regular.map((c, idx) => (c.stream_key === it.stream_key ? idx : -1)).filter((idx) => idx >= 0)
-        : []
-      if (ownIdx.length > 0 && (it.split_rule === 'auto' || it.split_rule === '50_50')) {
-        const shares = splitEvenly(amt, ownIdx.length)
-        const who = regular[ownIdx[0]].stream_name
-        shares.forEach((share, j) => {
-          if (share > 0) {
-            slotAssignments[ownIdx[j]].push({
-              item: it,
-              amount: share,
-              isDated: false,
-              isPhase2Goal: false,
-              rule: ownIdx.length === 1 ? `${who} payday` : `Each ${who} (÷${ownIdx.length})`,
-            })
-          }
-        })
-        continue
+      // Every rule works within the paydays the line may use: one person's for a per-person
+      // line ("$100 from each AJ pay"), everyone's for a household line.
+      const own = ownSlots(it)
+      const slots = own ?? regular.map((_, k) => k)
+      const who = own ? regular[own[0]].stream_name : null
+      const n = slots.length
+      const push = (k: number, amount: number, rule: string) => {
+        if (amount > 0) slotAssignments[k].push({ item: it, amount, isDated: false, isPhase2Goal: false, rule })
       }
       if (it.split_rule === 'cycle_1') {
-        slotAssignments[0].push({ item: it, amount: amt, isDated: false, isPhase2Goal: false, rule: 'Start of month' })
+        push(slots[0], amt, who ? `First ${who}` : 'Start of month')
       } else if (it.split_rule === 'cycle_2') {
         const midISO = ymdLocal(y, m, 15)
-        let bestIdx = 0
+        let bestIdx = slots[0]
         let bestDiff = Infinity
-        regular.forEach((c, idx) => {
-          const diff = Math.abs(Date.parse(c.pay_date + 'T00:00:00Z') - Date.parse(midISO + 'T00:00:00Z'))
-          if (diff < bestDiff) { bestDiff = diff; bestIdx = idx }
-        })
-        slotAssignments[bestIdx].push({ item: it, amount: amt, isDated: false, isPhase2Goal: false, rule: 'Mid-month' })
-      } else if (it.split_rule === 'custom_c1' && it.cycle_1_amount != null && R > 1) {
-        const c1 = round2(Math.min(amt, Math.max(0, it.cycle_1_amount)))
-        if (c1 > 0) {
-          slotAssignments[0].push({ item: it, amount: c1, isDated: false, isPhase2Goal: false, rule: 'Custom start share' })
+        for (const k of slots) {
+          const diff = Math.abs(Date.parse(regular[k].pay_date + 'T00:00:00Z') - Date.parse(midISO + 'T00:00:00Z'))
+          if (diff < bestDiff) { bestDiff = diff; bestIdx = k }
         }
-        const rem = round2(amt - c1)
-        const rest = splitEvenly(rem, R - 1)
-        rest.forEach((share, j) => {
-          if (share > 0) {
-            slotAssignments[j + 1].push({ item: it, amount: share, isDated: false, isPhase2Goal: false, rule: `Even share (÷${R - 1})` })
-          }
-        })
+        push(bestIdx, amt, 'Mid-month')
+      } else if (it.split_rule === 'custom_c1' && it.cycle_1_amount != null && n > 1) {
+        const c1 = round2(Math.min(amt, Math.max(0, it.cycle_1_amount)))
+        push(slots[0], c1, 'Custom start share')
+        splitEvenly(round2(amt - c1), n - 1).forEach((share, j) => push(slots[j + 1], share, `Even share (÷${n - 1})`))
       } else {
-        const shares = splitEvenly(amt, R)
-        shares.forEach((share, idx) => {
-          if (share > 0) {
-            slotAssignments[idx].push({
-              item: it,
-              amount: share,
-              isDated: false,
-              isPhase2Goal: false,
-              rule: R === 1 ? 'Monthly' : `Even split (÷${R})`,
-            })
-          }
-        })
+        splitEvenly(amt, n).forEach((share, j) => push(
+          slots[j],
+          share,
+          who ? (n === 1 ? `${who} payday` : `Each ${who} (÷${n})`) : (n === 1 ? 'Monthly' : `Even split (÷${n})`),
+        ))
       }
     }
 
@@ -818,9 +798,12 @@ export function computeMonthProposals(opts: {
       if (amt <= 0) continue
       const clampedDay = Math.min(dim, Math.max(1, it.due_day!))
       const dueISO = ymdLocal(y, m, clampedDay)
-      let targetIdx = 0
+      const allowed = ownSlots(it)
+      // No payday on or before the due day (e.g. their first pay lands after it): use their earliest one.
+      let targetIdx = allowed ? allowed[0] : 0
       let chosenDate = ''
       regular.forEach((c, idx) => {
+        if (allowed && !allowed.includes(idx)) return
         if (c.pay_date <= dueISO) {
           if (c.pay_date > chosenDate) {
             chosenDate = c.pay_date
@@ -850,17 +833,21 @@ export function computeMonthProposals(opts: {
       ]
       for (const entry of moveOrder) {
         if (excess <= 0.009) break
+        // Move to the payday just before — for a per-person line, that person's previous payday.
+        const allowed = ownSlots(entry.item)
+        const prevIdx = allowed ? Math.max(-1, ...allowed.filter((j) => j < k)) : k - 1
+        if (prevIdx < 0) continue
         const shift = round2(Math.min(excess, entry.amount))
         if (shift <= 0) continue
         entry.amount = round2(entry.amount - shift)
-        const existingPrev = slotAssignments[k - 1].find((x) => x.item.id === entry.item.id)
+        const existingPrev = slotAssignments[prevIdx].find((x) => x.item.id === entry.item.id)
         if (existingPrev) {
           existingPrev.amount = round2(existingPrev.amount + shift)
           existingPrev.rule = entry.isDated
             ? `Due day ${entry.item.due_day} · pre-funded early`
             : 'Includes pre-funded share'
         } else {
-          slotAssignments[k - 1].push({
+          slotAssignments[prevIdx].push({
             item: entry.item,
             amount: shift,
             isDated: entry.isDated,
@@ -914,6 +901,7 @@ export function computeMonthProposals(opts: {
             return !existing || existing.transfers.length === 0 ? k : -1
           })
           .filter((k) => k >= 0)
+          .filter((k) => { const own = ownSlots(it); return !own || own.includes(k) })
         if (openIndices.length === 0) continue
 
         let bestIdx = openIndices[0]
@@ -957,27 +945,24 @@ export function computeMonthProposals(opts: {
         const used = round2(slotAssignments[k].reduce((s, a) => s + a.amount, 0))
         return Math.max(0, round2(regularIncome[k] - used))
       })
-      const totalCap = round2(capacities.reduce((s, c) => s + c, 0))
-      const weights = totalCap > 0
-        ? capacities.map((c) => c / totalCap)
-        : regular.map(() => 1 / R)
-
       for (const it of phase2GoalItems) {
         const monthlyTarget = round2(it.monthly_amount)
         if (monthlyTarget <= 0) continue
-        let assigned = 0
+        // Share out by free room, only over the paydays this line may use.
+        const slots = ownSlots(it) ?? regular.map((_, k) => k)
+        const totalCap = round2(slots.reduce((s, k) => s + capacities[k], 0))
+        const weights = slots.map((k) => (totalCap > 0 ? capacities[k] / totalCap : 1 / slots.length))
         const rawShares = weights.map((w) => Math.floor(monthlyTarget * w * 100) / 100)
-        // Keep allocation within each slot's capacity if totalCap >= monthlyTarget
-        rawShares.forEach((s, k) => { assigned = round2(assigned + s) })
-        let rem = round2(monthlyTarget - assigned)
-        // Push penny remainder to highest-capacity slot
-        let maxIdx = 0
-        for (let k = 1; k < R; k++) {
-          if (capacities[k] - rawShares[k] > capacities[maxIdx] - rawShares[maxIdx]) maxIdx = k
+        const assigned = round2(rawShares.reduce((s, x) => s + x, 0))
+        // Push penny remainder to the slot with the most room left
+        let maxJ = 0
+        for (let j = 1; j < slots.length; j++) {
+          if (capacities[slots[j]] - rawShares[j] > capacities[slots[maxJ]] - rawShares[maxJ]) maxJ = j
         }
-        rawShares[maxIdx] = round2(rawShares[maxIdx] + rem)
+        rawShares[maxJ] = round2(rawShares[maxJ] + round2(monthlyTarget - assigned))
 
-        rawShares.forEach((share, k) => {
+        rawShares.forEach((share, j) => {
+          const k = slots[j]
           if (share > 0) {
             capacities[k] = Math.max(0, round2(capacities[k] - share))
             slotAssignments[k].push({
