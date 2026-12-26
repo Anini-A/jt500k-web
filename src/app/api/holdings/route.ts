@@ -98,13 +98,26 @@ export async function POST(req: NextRequest) {
     .upsert(upserts, { onConflict: 'household_id,account_number,symbol' })
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 
+  // A statement is the full picture of each account it covers: positions in those
+  // accounts that aren't in this upload were sold, so drop them. Accounts the upload
+  // doesn't mention are left alone.
+  const keep = new Set(upserts.map((u: any) => `${u.account_number}\u0000${u.symbol}`))
+  const { data: current, error: curErr } = await supabaseAdmin.from('holdings')
+    .select('id, account_number, symbol').eq('household_id', hh).in('account_number', [...incomingAccounts])
+  if (curErr) return NextResponse.json({ error: curErr.message }, { status: 500 })
+  const sold = (current ?? []).filter((r) => !keep.has(`${r.account_number}\u0000${r.symbol}`)).map((r) => r.id)
+  if (sold.length) {
+    const { error: delErr } = await supabaseAdmin.from('holdings').delete().in('id', sold)
+    if (delErr) return NextResponse.json({ error: delErr.message }, { status: 500 })
+  }
+
   // record a real, dated net-worth snapshot for this upload's "as of" month, so the
   // trajectory has a true point at that date (past statements backfill real history)
   const asOfMonth = upserts.reduce((mx, u) => (u.as_of > mx ? u.as_of : mx), '').slice(0, 7)
     || new Date().toISOString().slice(0, 10).slice(0, 7)
   try { await saveSnapshot(hh, asOfMonth) } catch { /* snapshot is best-effort */ }
 
-  return NextResponse.json({ ok: true, imported: upserts.length, snapshotMonth: asOfMonth }, { status: 201 })
+  return NextResponse.json({ ok: true, imported: upserts.length, removed: sold.length, snapshotMonth: asOfMonth }, { status: 201 })
 }
 
 // DELETE /api/holdings?owner=Jean  (or all)

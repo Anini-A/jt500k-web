@@ -57,7 +57,9 @@ export async function PATCH(req: NextRequest) {
     const unified = await loadUnifiedDebts()
     const row = unified.find((d) => d.id === id)
     const paid = row ? row.paid : 0
-    patch.amount = Math.max(0.01, round2(paid + Number(reconcile_remaining)))
+    // amount = paid + what's still owed, so remaining lands exactly on the target.
+    // No 0.01 floor: reconciling to $0 must close the debt even with no logged payments.
+    patch.amount = Math.max(0, round2(paid + Number(reconcile_remaining)))
   }
 
   if (Object.keys(patch).length === 0) return NextResponse.json({ error: 'Nothing to update' }, { status: 400 })

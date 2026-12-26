@@ -41,7 +41,12 @@ const PLACEHOLDER_DOCK: Partial<Record<PageKey, PageDockSpec>> = {
 // Standalone (home-screen) iOS apps have no system edge-swipe, so the edges are ours.
 const isStandalone = () =>
   typeof window !== 'undefined' &&
-  (window.matchMedia('(display-mode: standalone)').matches || (navigator as any).standalone === true)
+  (window.matchMedia('(display-mode: standalone)').matches ||
+    (navigator as any).standalone === true ||
+    (window as any).Capacitor?.isNativePlatform?.() === true)
+
+// Any open dialog/sheet owns touches: bottom sheets use .modal-backdrop, others mark data-overlay.
+const overlayOpen = () => !!document.querySelector('.modal-backdrop, [data-overlay]')
 
 export default function BottomNav() {
   const pathname = usePathname()
@@ -140,6 +145,7 @@ export default function BottomNav() {
     const edge = isStandalone() ? 0 : 18
     type G = { x: number; y: number; t: number; axis: 'x' | 'y' | null; dx: number; lastX: number; lastT: number; vx: number; el: HTMLElement | null }
     let g: G | null = null
+    let warmed = false
 
     // Only real horizontal scrollers (payday tabs when they overflow, wide tables)
     // and controls with their own swipe keep the gesture.
@@ -169,9 +175,11 @@ export default function BottomNav() {
     }
 
     const onStart = (e: TouchEvent) => {
+      // A second finger mid-drag: put the page back before abandoning the gesture.
+      if (g?.axis === 'x') clearDrag(g.el)
       g = null
       if (navPending.current || e.touches.length !== 1) return
-      if (document.querySelector('.modal-backdrop')) return
+      if (overlayOpen()) return
       const target = e.target as HTMLElement | null
       // A field only keeps the gesture while it's being edited (caret/selection drags).
       // Unfocused amount inputs sit on the right of every Allocate row; swipes start there.
@@ -181,22 +189,36 @@ export default function BottomNav() {
       const t = e.touches[0]
       if (t.clientX < edge || t.clientX > window.innerWidth - edge) return
       g = { x: t.clientX, y: t.clientY, t: e.timeStamp, axis: null, dx: 0, lastX: t.clientX, lastT: e.timeStamp, vx: 0, el: document.querySelector<HTMLElement>('.page-transition') }
+    }
+
+    // Prefetch neighbours once per page visit, and only when a real swipe starts.
+    const warmNeighbours = () => {
+      if (warmed) return
+      warmed = true
       if (idx > 0) warm(ITEMS[idx - 1].key)
       if (idx < ITEMS.length - 1) warm(ITEMS[idx + 1].key)
     }
 
     const onMove = (e: TouchEvent) => {
       if (!g) return
+      if (e.touches.length > 1) { if (g.axis === 'x') clearDrag(g.el); g = null; return }
       const t = e.touches[0]
       if (!t) return
       const dx = t.clientX - g.x
       const dy = t.clientY - g.y
+      const ax = Math.abs(dx), ay = Math.abs(dy)
       if (!g.axis) {
-        if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return
-        g.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y'
-        if (g.axis === 'y') { g = null; return }
+        // Decide late enough that a thumb's initial up/down wobble doesn't misclassify it.
+        if (ax < 14 && ay < 14) return
+        g.axis = ax >= ay ? 'x' : 'y'
+        if (g.axis === 'x') warmNeighbours()
       }
-      e.preventDefault() // horizontal: keep the page from scrolling vertically mid-swipe
+      if (g.axis === 'y') {
+        // Rescue a swipe that started with a wobble but is now clearly sideways.
+        if (ay < 48 && ax > 40 && ax > ay * 2) { g.axis = 'x'; warmNeighbours() }
+        else { if (ay > 48) g = null; return }
+      }
+      if (e.cancelable) e.preventDefault() // horizontal: keep the page from scrolling vertically mid-swipe
       const dt = Math.max(1, e.timeStamp - g.lastT)
       g.vx = 0.7 * g.vx + 0.3 * ((t.clientX - g.lastX) / dt)
       g.lastX = t.clientX; g.lastT = e.timeStamp
@@ -215,7 +237,7 @@ export default function BottomNav() {
       const flick = Math.abs(dx) > 24 && (avgV > 0.35 || (Math.abs(s.vx) > 0.35 && Math.sign(s.vx) === Math.sign(dx)))
       const commit = Math.abs(dx) > 64 || flick
       const target = dx < 0 ? ITEMS[idx + 1] : ITEMS[idx - 1]
-      if (!commit || !target || document.querySelector('.modal-backdrop')) { clearDrag(s.el); return }
+      if (!commit || !target || overlayOpen()) { clearDrag(s.el); return }
       navPending.current = true
       if (s.el && !reduceMotion) {
         s.el.style.transition = 'transform .16s ease-out, opacity .16s ease-out'

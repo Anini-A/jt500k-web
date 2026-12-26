@@ -377,7 +377,7 @@ export default function BalancesPage() {
       const res = await fetch('/api/holdings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ owner, rows }),
+        body: JSON.stringify({ uploader: owner, rows }),
       })
       if (!res.ok) { toast('CSV import failed.'); return }
       hapticSuccess()

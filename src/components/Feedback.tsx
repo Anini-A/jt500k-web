@@ -9,7 +9,7 @@ export function useConfirm() {
   const [p, setP] = useState<null | { title?: string; message?: string; confirmLabel?: string; run: () => void }>(null)
   const confirm = useCallback((opts: { title?: string; message?: string; confirmLabel?: string; run: () => void }) => setP(opts), [])
   const confirmNode = p && typeof document !== 'undefined' ? createPortal(
-    <div onClick={() => setP(null)} style={{ position: 'fixed', inset: 0, zIndex: 300, background: 'rgba(0,0,0,0.45)', WebkitBackdropFilter: 'blur(3px)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+    <div data-overlay onClick={() => setP(null)} style={{ position: 'fixed', inset: 0, zIndex: 300, background: 'rgba(0,0,0,0.45)', WebkitBackdropFilter: 'blur(3px)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
       <div onClick={(e) => e.stopPropagation()} style={{ background: 'var(--surface-1)', border: '1px solid var(--border)', borderRadius: 'var(--radius-xl)', padding: 18, width: '100%', maxWidth: 340, boxShadow: '0 14px 40px rgba(0,0,0,0.38)' }}>
         <div style={{ fontWeight: 700, marginBottom: 6 }}>{p.title || 'Are you sure?'}</div>
         {p.message && <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', marginBottom: 14 }}>{p.message}</div>}
