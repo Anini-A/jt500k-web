@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useLayoutEffect, useState, useCallback } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronRight, RotateCw } from 'lucide-react'
 import { getJSON, cachedValue } from '@/lib/fresh'
@@ -32,11 +32,16 @@ const money0 = (n: number) =>
     maximumFractionDigits: 0,
   })
 
+// No-op on the server, runs before paint in the browser.
+const useIsoLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect
+
 const shortGoal = (n: number) => (n >= 1000 ? `$${Math.round(n / 1000)}K` : `$${Math.round(n)}`)
 
 export default function NetWorthCard() {
   const { m } = usePrivacy()
-  const [nwData, setNwData] = useState<NW | null>(() => cachedValue<NW>('/api/networth'))
+  const [nwData, setNwData] = useState<NW | null>(null)
+  // First render must match the server; apply the cached value right after hydration.
+  useIsoLayoutEffect(() => { const c = cachedValue<NW>('/api/networth'); if (c) setNwData(c) }, [])
   const [goal, setGoal] = useState(500000)
   const [monthlyPace, setMonthlyPace] = useState(4500)
   const [sheetOpen, setSheetOpen] = useState(false)

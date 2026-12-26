@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ChevronDown, ChevronRight, Minus, Plus, RotateCw, Upload } from 'lucide-react'
+import { ChevronDown, ChevronRight, CreditCard, Minus, PiggyBank, Plus, RotateCw, TrendingUp, Upload } from 'lucide-react'
 import HeaderNav from '@/components/HeaderNav'
 import NotificationBell from '@/components/NotificationCenter'
 import NetWorthCard from '@/components/NetWorthCard'
@@ -13,6 +13,7 @@ import { today } from '@/lib/date'
 import { monthShortLabel } from '@/lib/allocations'
 import { useLockScroll } from '@/lib/lockScroll'
 import { usePrivacy } from '@/lib/privacy'
+import { usePageDock, type DockChip } from '@/lib/pageDock'
 import { hapticSuccess, hapticTap } from '@/lib/haptics'
 import { cleanDebtLabel, emitMoment, pickCelebrationIdea } from '@/lib/moments'
 
@@ -54,6 +55,7 @@ export default function BalancesPage() {
   const [roomSlots, setRoomSlots] = useState<RoomSummarySlot[]>([])
   const [holdings, setHoldings] = useState<Holding[]>([])
   const [assets, setAssets] = useState<Asset[]>([])
+  const [holdingsAsOf, setHoldingsAsOf] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
 
   const [activeSheet, setActiveSheet] = useState<DetailSheet>(null)
@@ -97,6 +99,7 @@ export default function BalancesPage() {
     }
     if (f && Array.isArray(f.funds)) setFunds(f.funds)
     if (h && !h.error) {
+      setHoldingsAsOf(h.asOf || null)
       setHoldings((h.rows || []).map((row: any) => ({ ...row, market_value_cad: Number(row.market_value_cad) || 0, book_value_cad: Number(row.book_value_cad) || 0 })))
       setAssets((h.assets || []).map((x: any) => ({ ...x, value_cad: Number(x.value_cad) || 0 })))
     }
@@ -298,6 +301,37 @@ export default function BalancesPage() {
       toast(r.ok && d.updated ? `Updated ${d.updated} holding${d.updated === 1 ? '' : 's'}.` : 'Showing latest saved prices.')
     } finally { setRefreshing(false) }
   }
+
+  // ── Context-aware dock ───────────────────────────────────────────────────
+  const priceAgeDays = holdingsAsOf
+    ? Math.max(0, Math.round((Date.parse(today()) - Date.parse(holdingsAsOf)) / 86400000))
+    : null
+  const pricesStale = priceAgeDays != null && priceAgeDays >= 3
+  // A reserve that has been drawn down to nothing (or below). Never-funded reserves aren't flagged.
+  const lowFunds = funds.filter((f) => f.balance < 0 || (f.saved > 0 && f.balance <= 0))
+  const attention: DockChip[] = []
+  if (lowFunds.length) {
+    attention.push({
+      label: lowFunds.length === 1 ? `${lowFunds[0].name} is empty` : `${lowFunds.length} reserves are empty`,
+      onClick: () => { setOpenFundId(lowFunds[0].id); openSheet('reserves') },
+    })
+  }
+  const dockChip: DockChip | null = attention.length
+    ? attention.length === 1 ? attention[0] : { label: `${attention.length} need attention`, onClick: attention[0].onClick }
+    : null
+
+  usePageDock('balances', loading ? null : {
+    primary: pricesStale
+      ? { key: 'sync', label: `Sync prices · ${priceAgeDays}d old`, Icon: RotateCw, onClick: refreshPrices, busy: refreshing, attention: true }
+      : activeDebts.length > 0
+        ? { key: 'debt', label: 'Pay debt', Icon: CreditCard, onClick: () => openSheet('debt') }
+        : { key: 'reserve', label: 'Add to reserve', Icon: PiggyBank, onClick: () => openSheet('reserves') },
+    actions: [
+      { key: 'reserves', label: 'Reserves', Icon: PiggyBank, onClick: () => openSheet('reserves') },
+      { key: 'investments', label: 'Investments', Icon: TrendingUp, onClick: () => openSheet('investments') },
+    ],
+    chip: dockChip,
+  })
 
   const handleCsvUpload = async (file: File | undefined) => {
     if (!file) return

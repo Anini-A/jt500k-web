@@ -2,26 +2,24 @@
 
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Eye, EyeOff, Settings } from 'lucide-react'
+import { BarChart3, Settings } from 'lucide-react'
 import { useLockScroll } from '@/lib/lockScroll'
-import { usePrivacy } from '@/lib/privacy'
 import { hapticTap } from '@/lib/haptics'
 import IconPill from './IconPill'
 import SettingsPanel from './SettingsPanel'
 import type { PageKey } from '@/lib/nav'
 
 export default function HeaderNav({ current }: { current: PageKey | 'settings' }) {
-  const { hidden, toggle } = usePrivacy()
   const [settingsOpen, setSettingsOpen] = useState(false)
   useLockScroll(settingsOpen)
 
   return (
     <div style={{ display: 'flex', gap: 6, flexWrap: 'nowrap', justifyContent: 'flex-end', alignItems: 'center' }}>
-      {current !== 'allocate' && (
+      {current === 'history' && (
         <IconPill
-          icon={hidden ? <EyeOff /> : <Eye />}
-          label={hidden ? 'Reveal balances' : 'Hide balances'}
-          onClick={() => { hapticTap(); toggle() }}
+          icon={<BarChart3 />}
+          label="Full year summary"
+          onClick={() => { hapticTap(); window.dispatchEvent(new CustomEvent('open-year-summary')) }}
         />
       )}
       {current !== 'settings' && (

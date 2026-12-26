@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ChevronRight, Pencil, Search, Trash2 } from 'lucide-react'
+import { Download, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import HeaderNav from '@/components/HeaderNav'
 import NotificationBell from '@/components/NotificationCenter'
 import EditTransactionModal from '@/components/EditTransactionModal'
@@ -11,6 +11,7 @@ import { getJSON, cachedValue } from '@/lib/fresh'
 import { useLockScroll } from '@/lib/lockScroll'
 import { usePrivacy } from '@/lib/privacy'
 import { hapticSelect, hapticTap } from '@/lib/haptics'
+import { usePageDock } from '@/lib/pageDock'
 
 interface Txn {
   id: string
@@ -53,6 +54,7 @@ export default function HistoryPage() {
   const [q, setQ] = useState('')
   const [yearFilter, setYearFilter] = useState<string>('all')
   const [showAllResults, setShowAllResults] = useState(false)
+  const [reviewOnly, setReviewOnly] = useState(false)
   const [editTx, setEditTx] = useState<Txn | null>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const { confirm, confirmNode } = useConfirm()
@@ -149,16 +151,25 @@ export default function HistoryPage() {
     ? `${years[years.length - 1]} – ${years[0]}`
     : years[0] || 'History'
 
+  // Entries that need a look: logged by hand (not allocations) with no real category.
+  const needsReview = useCallback(
+    (t: Txn) => t.source !== 'allocation' && (!t.category || /^uncategori[sz]ed$/i.test(t.category.trim())),
+    [],
+  )
+  const reviewCount = useMemo(() => txns.filter(needsReview).length, [txns, needsReview])
+  useEffect(() => { if (reviewOnly && reviewCount === 0) setReviewOnly(false) }, [reviewOnly, reviewCount])
+
   const filtered = useMemo(() => {
     const term = q.trim().toLowerCase()
     return txns
+      .filter((t) => (reviewOnly ? needsReview(t) : true))
       .filter((t) => (yearFilter === 'all' ? true : t.date.startsWith(`${yearFilter}-`)))
       .filter((t) => !term || `${t.description || ''} ${t.category || ''}`.toLowerCase().includes(term))
       .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))
-  }, [txns, q, yearFilter])
+  }, [txns, q, yearFilter, reviewOnly, needsReview])
 
   const isSearching = q.trim().length > 0
-  const displayLimit = isSearching || showAllResults ? 60 : 5
+  const displayLimit = isSearching || showAllResults || reviewOnly ? 60 : 5
   const shownEntries = filtered.slice(0, displayLimit)
 
   const jumpToYearSearch = (y: string) => {
@@ -170,6 +181,31 @@ export default function HistoryPage() {
       searchRef.current?.focus({ preventScroll: true })
     }, 120)
   }
+
+  const openYearSummary = useCallback(() => {
+    hapticTap(); setSummaryYear(years[0] ?? 'all'); setSummaryOpen(true)
+  }, [years])
+  useEffect(() => {
+    window.addEventListener('open-year-summary', openYearSummary)
+    return () => window.removeEventListener('open-year-summary', openYearSummary)
+  }, [openYearSummary])
+
+  const focusSearch = () => {
+    searchRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    setTimeout(() => searchRef.current?.focus({ preventScroll: true }), 250)
+  }
+  usePageDock('history', {
+    primary: { key: 'add', label: 'Add transaction', Icon: Plus, onClick: () => window.dispatchEvent(new CustomEvent('open-add-transaction')) },
+    actions: [
+      { key: 'import', label: 'Import', Icon: Download, onClick: () => window.dispatchEvent(new CustomEvent('open-add-import')) },
+      { key: 'search', label: 'Search', Icon: Search, onClick: focusSearch },
+    ],
+    chip: reviewOnly
+      ? { label: `Reviewing ${reviewCount} · show all`, tone: 'info', onClick: () => setReviewOnly(false) }
+      : reviewCount > 0
+        ? { label: `Review ${reviewCount}`, tone: 'attention', onClick: () => { setReviewOnly(true); setYearFilter('all'); setQ(''); setTimeout(() => searchRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 80) } }
+        : null,
+  })
 
   const deleteTxn = (t: Txn) => {
     confirm({
@@ -194,73 +230,14 @@ export default function HistoryPage() {
           <HeaderNav current="history" />
         </header>
 
-        {/* Exactly Two Calm Cards: 1) Full Year Summary, 2) Search Past Bills & Receipts */}
+        {/* History card. Full Year Summary lives behind the header chart icon; actions live in the dock. */}
         <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 14 }}>
-          {/* 1. Full Year Summary */}
-          {loading && !txns.length ? (
-            <div className="vision-card" style={{ padding: '18px 20px' }}>
-              <div className="skel skel-row" />
-            </div>
-          ) : (
-            <button
-              type="button"
-              className="vision-card vision-tap-card"
-              onClick={() => { hapticTap(); setSummaryYear(years[0] ?? 'all'); setSummaryOpen(true) }}
-              style={{ padding: '18px 20px', gap: 8 }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                  <span style={{ fontSize: 'var(--fs-lg)', fontWeight: 700, letterSpacing: '-0.015em' }}>
-                    Full Year Summary
-                  </span>
-                  <span style={{ fontSize: 'var(--fs-2xs)', fontWeight: 600, color: 'var(--text-muted)', background: 'var(--kpi-bg)', padding: '2px 8px', borderRadius: 999 }}>
-                    {yearSpanLabel}
-                  </span>
-                </div>
-                <ChevronRight size={16} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
-                <span style={{ fontSize: 'var(--fs-card)', fontWeight: 700, color: 'var(--accent)', letterSpacing: '-0.03em' }}>
-                  {allYearsSummary.nwDelta != null
-                    ? m(`${allYearsSummary.nwDelta >= 0 ? '+' : '−'}${money0(Math.abs(allYearsSummary.nwDelta))}`)
-                    : m(money0(allYearsSummary.savedAndDebt))}
-                </span>
-                <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', fontWeight: 600 }}>
-                  {allYearsSummary.nwDelta != null ? 'Net worth growth' : 'Total saved + debt'}
-                </span>
-              </div>
-
-              <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>
-                {latestYearSummary.label}: Saved + Debt {m(money0(latestYearSummary.savedAndDebt))} · Living {m(money0(latestYearSummary.living))}
-              </div>
-            </button>
-          )}
-
           {/* 2. Search Past Bills & Receipts */}
           <div className="vision-card" style={{ gap: 12 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <span style={{ fontSize: 'var(--fs-xs)', fontWeight: 600, color: 'var(--text-muted)' }}>
                 Search Past Bills &amp; Receipts
               </span>
-              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                <button
-                  type="button"
-                  className="vision-pill"
-                  onClick={() => { hapticTap(); window.dispatchEvent(new CustomEvent('open-add-import')) }}
-                  style={{ fontSize: 'var(--fs-2xs)', padding: '5px 11px' }}
-                >
-                  Card Drafts
-                </button>
-                <button
-                  type="button"
-                  className="vision-pill"
-                  onClick={() => { hapticTap(); window.dispatchEvent(new CustomEvent('open-add-transaction')) }}
-                  style={{ fontSize: 'var(--fs-2xs)', padding: '5px 11px' }}
-                >
-                  + Log
-                </button>
-              </div>
             </div>
 
             <div style={{ position: 'relative' }}>

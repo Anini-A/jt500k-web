@@ -7,6 +7,7 @@ import { nav, type PageKey } from '@/lib/nav'
 import { getJSON } from '@/lib/fresh'
 import { hapticSelect, hapticTap } from '@/lib/haptics'
 import { useAllocateDock } from '@/lib/allocateDock'
+import { usePageDockState } from '@/lib/pageDock'
 import ChatWidget from './ChatWidget'
 
 const ITEMS: { key: PageKey; label: string; href: string; Icon: typeof List }[] = [
@@ -21,6 +22,8 @@ export default function BottomNav() {
   const pathname = usePathname()
   const router = useRouter()
   const alloc = useAllocateDock()
+  const pageDock = usePageDockState()
+  const [compact, setCompact] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [chatOpen, setChatOpen] = useState(false)
   const navRef = useRef<HTMLElement>(null)
@@ -33,6 +36,22 @@ export default function BottomNav() {
       : pathname.startsWith('/balances') || pathname.startsWith('/wealth') ? 'balances'
       : pathname.startsWith('/history') || pathname.startsWith('/transactions') ? 'history'
       : 'allocate'
+
+  // Shrink the dock while scrolling down, restore on scroll up / near the top.
+  useEffect(() => {
+    let lastY = window.scrollY
+    const onScroll = () => {
+      const y = window.scrollY
+      const d = y - lastY
+      if (y < 80) setCompact(false)
+      else if (d > 8) setCompact(true)
+      else if (d < -8) setCompact(false)
+      if (Math.abs(d) > 8) lastY = y
+    }
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [])
+  useEffect(() => { setCompact(false) }, [pathname])
 
   // Close vertical menu whenever the route changes.
   useEffect(() => {
@@ -188,7 +207,16 @@ export default function BottomNav() {
 
   return (
     <>
-      <nav ref={navRef} className="bottom-nav" aria-label="Actions and navigation">
+      <nav ref={navRef} className={`bottom-nav${compact && !menuOpen ? ' is-compact' : ''}`} aria-label="Actions and navigation">
+        {current !== 'allocate' && pageDock?.chip && (
+          <button
+            type="button"
+            className={`dock-chip${pageDock.chip.tone === 'info' ? ' is-info' : ''}`}
+            onClick={() => { hapticSelect(); pageDock.chip?.onClick() }}
+          >
+            {pageDock.chip.label}
+          </button>
+        )}
         <div className="dock-inner">
           {current === 'allocate' ? (
             <>
@@ -223,6 +251,31 @@ export default function BottomNav() {
                   Cancel
                 </button>
               )}
+            </>
+          ) : pageDock ? (
+            <>
+              <button
+                type="button"
+                className={`dock-action is-primary${pageDock.primary.attention ? ' has-attention' : ''}`}
+                disabled={pageDock.primary.disabled || pageDock.primary.busy}
+                onClick={() => { setMenuOpen(false); hapticTap(); pageDock.primary.onClick() }}
+              >
+                {pageDock.primary.Icon && <pageDock.primary.Icon size={16} strokeWidth={2.4} />}
+                <span>{pageDock.primary.busy ? 'Working…' : pageDock.primary.label}</span>
+              </button>
+              {(pageDock.actions ?? []).slice(0, 2).map((a) => (
+                <button
+                  key={a.key}
+                  type="button"
+                  className="dock-icon-btn"
+                  aria-label={a.label}
+                  title={a.label}
+                  disabled={a.disabled}
+                  onClick={() => { setMenuOpen(false); hapticTap(); a.onClick() }}
+                >
+                  {a.Icon && <a.Icon size={18} strokeWidth={2.1} />}
+                </button>
+              ))}
             </>
           ) : (
             <button
