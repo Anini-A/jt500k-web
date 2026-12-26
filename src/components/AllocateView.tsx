@@ -1,8 +1,8 @@
 'use client'
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, Pencil, Plus, Trash2 } from 'lucide-react'
 import { getJSON, cachedValue } from '@/lib/fresh'
 import { hapticSelect, hapticSuccess, hapticTap } from '@/lib/haptics'
 import { buildAllocationMoment, emitMoment } from '@/lib/moments'
@@ -45,6 +45,118 @@ const money = (n: number) =>
 // Transfer rows always show cents ($762.20, $300.00) so the column lines up.
 const money2 = (n: number) =>
   n.toLocaleString('en-CA', { style: 'currency', currency: 'CAD', minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+const formatDigits = (n: number, decimals: 2 | 'auto' = 2) =>
+  n.toLocaleString('en-CA', {
+    minimumFractionDigits: decimals === 2 ? 2 : Number.isInteger(n) ? 0 : 2,
+    maximumFractionDigits: 2,
+  })
+
+function sanitizeDecimal(raw: string): string {
+  const cleaned = raw.replace(/[^0-9.]/g, '')
+  const dot = cleaned.indexOf('.')
+  if (dot === -1) return cleaned
+  const intPart = cleaned.slice(0, dot)
+  const fracPart = cleaned.slice(dot + 1).replace(/\./g, '').slice(0, 2)
+  return `${intPart}.${fracPart}`
+}
+
+function FixedMoney({
+  amount,
+  decimals = 2,
+  hidden,
+  style,
+}: {
+  amount: number
+  decimals?: 2 | 'auto'
+  hidden?: boolean
+  style?: CSSProperties
+}) {
+  if (hidden) return <span style={style}>•••••</span>
+  return (
+    <span className="amt-pair" style={style}>
+      <span className="amt-sign">$</span>
+      <span>{formatDigits(amount, decimals)}</span>
+    </span>
+  )
+}
+
+function EditableMoney({
+  value,
+  onChange,
+  onEmptyReset,
+  decimals = 2,
+  placeholder = '0',
+  variant = 'subtle',
+  ariaLabel,
+  style,
+}: {
+  value: string
+  onChange: (next: string) => void
+  onEmptyReset?: () => void
+  decimals?: 2 | 'auto'
+  placeholder?: string
+  variant?: 'underline' | 'subtle' | 'pill'
+  ariaLabel: string
+  style?: CSSProperties
+}) {
+  const inputRef = useRef<HTMLInputElement>(null)
+  const [focused, setFocused] = useState(false)
+  const [draft, setDraft] = useState(value)
+
+  useEffect(() => {
+    if (!focused) setDraft(value)
+  }, [value, focused])
+
+  const formattedIdle = (() => {
+    if (value.trim() === '') return ''
+    const n = Number(value)
+    return Number.isFinite(n) ? formatDigits(n, decimals) : value
+  })()
+
+  const shown = focused ? draft : formattedIdle
+  const cls =
+    variant === 'pill'
+      ? 'amt-pair is-pill privacy-amt'
+      : variant === 'underline'
+        ? 'amt-pair is-editable privacy-amt'
+        : 'amt-pair is-editable is-subtle privacy-amt'
+
+  return (
+    <span
+      className={cls}
+      style={style}
+      onClick={() => inputRef.current?.focus()}
+    >
+      <span className="amt-sign">$</span>
+      <span className="amt-sizer" data-value={shown || placeholder}>
+        <input
+          ref={inputRef}
+          type="text"
+          inputMode="decimal"
+          value={shown}
+          placeholder={placeholder}
+          aria-label={ariaLabel}
+          onFocus={() => {
+            setDraft(value)
+            setFocused(true)
+          }}
+          onChange={(e) => {
+            const next = sanitizeDecimal(e.target.value)
+            setDraft(next)
+            onChange(next)
+          }}
+          onBlur={() => {
+            setFocused(false)
+            if (draft.trim() === '' && onEmptyReset) {
+              onEmptyReset()
+            }
+          }}
+        />
+      </span>
+    </span>
+  )
+}
 
 const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const LONG_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
@@ -176,7 +288,7 @@ interface AllocResponse {
 const useIsoLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect
 
 export default function AllocateView() {
-  const { m } = usePrivacy()
+  const { m, hidden } = usePrivacy()
   // The first render must match the server's (no cached data), or React throws a hydration
   // error. The cached snapshot is applied right after hydration, before the first paint.
   const [month, setMonth] = useState<string>('2027-01')
@@ -820,31 +932,24 @@ export default function AllocateView() {
         {/* Deposit Received */}
         <div className="vision-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
           <span style={{ fontSize: 'var(--fs-xs)', fontWeight: 600, color: 'var(--text-muted)' }}>Deposit received</span>
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-            <span style={{ fontSize: 'var(--fs-lg)', fontWeight: 700, color: 'var(--text-muted)' }}>$</span>
-            <input
-              type="number"
-              step="0.01"
-              className="privacy-input"
-              disabled={isFundedLocked}
-              value={depositInput}
-              onChange={(e) => setDepositInput(e.target.value)}
-              aria-label="Deposit received"
-              style={{
-                width: 112,
-                background: 'transparent',
-                border: 'none',
-                borderBottom: isFundedLocked ? 'none' : '1px solid var(--gridline)',
-                color: 'var(--text-primary)',
-                fontSize: 'var(--fs-title)',
-                fontWeight: 700,
-                textAlign: 'right',
-                fontFamily: 'inherit',
-                outline: 'none',
-                padding: '2px 0',
-              }}
+          {isFundedLocked ? (
+            <FixedMoney
+              amount={parseFloat(depositInput) || 0}
+              decimals={2}
+              hidden={hidden}
+              style={{ fontSize: 'var(--fs-title)', fontWeight: 700, color: 'var(--text-primary)' }}
             />
-          </div>
+          ) : (
+            <EditableMoney
+              value={depositInput}
+              onChange={setDepositInput}
+              decimals={2}
+              placeholder="0.00"
+              variant="underline"
+              ariaLabel="Deposit received"
+              style={{ fontSize: 'var(--fs-title)', fontWeight: 700, color: 'var(--text-primary)' }}
+            />
+          )}
         </div>
 
         {proposal.shortfall > 0 && (
@@ -902,26 +1007,8 @@ export default function AllocateView() {
                       gap: 1,
                     }}
                   >
-                    <span style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 }}>
-                      <span style={{ display: 'grid', minWidth: 0 }}>
-                        <span style={{ fontSize: 'var(--fs-base)', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {b.bucket}
-                        </span>
-                        {(b.is_keep_in_hub || isSweep) && (
-                          <span style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text-muted)', fontWeight: 500 }}>
-                            {[b.is_keep_in_hub ? 'keep here' : null, isSweep ? 'auto' : null].filter(Boolean).join(' · ')}
-                          </span>
-                        )}
-                      </span>
-                      <ChevronDown
-                        size={13}
-                        style={{
-                          color: 'var(--text-muted)',
-                          flexShrink: 0,
-                          transform: open ? 'rotate(180deg)' : 'none',
-                          transition: 'transform 0.2s ease',
-                        }}
-                      />
+                    <span style={{ fontSize: 'var(--fs-base)', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {b.bucket}
                     </span>
 
                     {/* Quiet inline status badges for leftover cash / boosted sweep */}
@@ -941,35 +1028,23 @@ export default function AllocateView() {
                   </button>
 
                   {isFundedLocked || isSweep ? (
-                    <span style={{ fontSize: 'var(--fs-base)', fontWeight: 700, flexShrink: 0 }}>
-                      {m(money2(b.amount))}
-                    </span>
-                  ) : (
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
-                    <span style={{ fontSize: 'var(--fs-base)', fontWeight: 700, color: 'var(--text-muted)' }}>$</span>
-                    <input
-                      type="number"
-                      step="0.01"
-                      className="privacy-input"
-                      value={valStr}
-                      onChange={(e) => setBucketOverrides((prev) => ({ ...prev, [b.bucket]: e.target.value }))}
-                      aria-label={`Amount for ${b.bucket}`}
-                      style={{
-                        width: `${Math.max(5, valStr.length + 0.6)}ch`,
-                        maxWidth: 120,
-                        background: 'transparent',
-                        border: 'none',
-                        borderBottom: '1px solid transparent',
-                        color: 'var(--text-primary)',
-                        fontSize: 'var(--fs-base)',
-                        fontWeight: 700,
-                        textAlign: 'right',
-                        fontFamily: 'inherit',
-                        outline: 'none',
-                        padding: '2px 0',
-                      }}
+                    <FixedMoney
+                      amount={b.amount}
+                      decimals={2}
+                      hidden={hidden}
+                      style={{ fontSize: 'var(--fs-base)', fontWeight: 700, color: 'var(--text-primary)' }}
                     />
-                    </span>
+                  ) : (
+                    <EditableMoney
+                      value={valStr}
+                      onChange={(v) => setBucketOverrides((prev) => ({ ...prev, [b.bucket]: v }))}
+                      onEmptyReset={() => setBucketOverrides((prev) => { const n = { ...prev }; delete n[b.bucket]; return n })}
+                      decimals={2}
+                      placeholder="0.00"
+                      variant="subtle"
+                      ariaLabel={`Amount for ${b.bucket}`}
+                      style={{ fontSize: 'var(--fs-base)', fontWeight: 700, color: 'var(--text-primary)' }}
+                    />
                   )}
                 </div>
 
@@ -995,23 +1070,18 @@ export default function AllocateView() {
                                 Reset
                               </button>
                             )}
-                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-                              <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', fontWeight: 600 }}>$</span>
-                              <input
-                                type="number"
-                                step="0.01"
-                                min="0"
-                                placeholder="0"
-                                value={loRaw}
-                                onChange={(e) => {
-                                  setBucketOverrides((p) => { const n = { ...p }; delete n[b.bucket]; return n })
-                                  setLeftoverInputs((p) => ({ ...p, [b.bucket]: e.target.value }))
-                                }}
-                                aria-label={`Cash still in ${b.bucket}`}
-                                className="vision-input"
-                                style={{ width: 82, height: 32, padding: '0 8px', textAlign: 'right', fontSize: 'var(--fs-xs)', fontWeight: 600, borderRadius: 10 }}
-                              />
-                            </div>
+                            <EditableMoney
+                              value={loRaw}
+                              onChange={(v) => {
+                                setBucketOverrides((p) => { const n = { ...p }; delete n[b.bucket]; return n })
+                                setLeftoverInputs((p) => ({ ...p, [b.bucket]: v }))
+                              }}
+                              decimals="auto"
+                              placeholder="0"
+                              variant="pill"
+                              ariaLabel={`Cash still in ${b.bucket}`}
+                              style={{ fontSize: 'var(--fs-xs)', fontWeight: 600, color: 'var(--text-primary)' }}
+                            />
                           </div>
                         </div>
 
@@ -1054,7 +1124,12 @@ export default function AllocateView() {
                             {it.due_day ? ` · Day ${it.due_day}` : ''}
                             {it.wipes_out_debt ? ' · paid off ✓' : ''}
                           </span>
-                          <span style={{ fontWeight: 600, color: 'var(--text-secondary)', flexShrink: 0 }}>{m(money(it.amount))}</span>
+                          <FixedMoney
+                            amount={it.amount}
+                            decimals="auto"
+                            hidden={hidden}
+                            style={{ fontWeight: 600, color: 'var(--text-secondary)' }}
+                          />
                         </div>
                       ))}
                     </div>
@@ -1102,12 +1177,12 @@ export default function AllocateView() {
                   {selectedBuckets.map((b) => (
                     <div key={b.bucket} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, fontSize: 'var(--fs-sm)' }}>
                       <span style={{ color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{b.bucket}</span>
-                      <b style={{ flexShrink: 0 }}>{m(money2(b.amount))}</b>
+                      <FixedMoney amount={b.amount} decimals={2} hidden={hidden} style={{ fontWeight: 700 }} />
                     </div>
                   ))}
                   <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, paddingTop: 6, marginTop: 2, borderTop: '1px solid var(--border)', fontSize: 'var(--fs-sm)' }}>
                     <span style={{ fontWeight: 600 }}>Total</span>
-                    <b>{m(money2(totalAmt))}</b>
+                    <FixedMoney amount={totalAmt} decimals={2} hidden={hidden} style={{ fontWeight: 700 }} />
                   </div>
                 </div>
 
