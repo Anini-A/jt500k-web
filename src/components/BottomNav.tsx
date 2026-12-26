@@ -2,12 +2,12 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
-import { ArrowLeft, Check, Clock, LayoutGrid, List, Sparkles, Wallet, X } from 'lucide-react'
+import { ArrowLeft, Check, Clock, CreditCard, Download, LayoutGrid, List, PiggyBank, Plus, Search, Sparkles, TrendingUp, Wallet, X } from 'lucide-react'
 import { nav, type PageKey } from '@/lib/nav'
 import { getJSON } from '@/lib/fresh'
 import { hapticSelect, hapticTap } from '@/lib/haptics'
 import { useAllocateDock } from '@/lib/allocateDock'
-import { usePageDockState } from '@/lib/pageDock'
+import { usePageDockState, type PageDockSpec } from '@/lib/pageDock'
 import ChatWidget from './ChatWidget'
 
 const ITEMS: { key: PageKey; label: string; href: string; Icon: typeof List }[] = [
@@ -18,11 +18,37 @@ const ITEMS: { key: PageKey; label: string; href: string; Icon: typeof List }[] 
 
 const PAGE_POS: Record<PageKey, number> = { allocate: 0, balances: 1, history: 2 }
 
+// Shown for the instant between a route change and the new page registering its dock,
+// so the dock never flashes a generic "← Allocate" mid-swipe. Same shape as the real one.
+const noop = () => {}
+const PLACEHOLDER_DOCK: Partial<Record<PageKey, PageDockSpec>> = {
+  balances: {
+    primary: { key: 'debt', label: 'Pay debt', Icon: CreditCard, onClick: noop },
+    actions: [
+      { key: 'reserves', label: 'Reserves', Icon: PiggyBank, onClick: noop },
+      { key: 'investments', label: 'Investments', Icon: TrendingUp, onClick: noop },
+    ],
+  },
+  history: {
+    primary: { key: 'add', label: 'Add transaction', Icon: Plus, onClick: () => window.dispatchEvent(new CustomEvent('open-add-transaction')) },
+    actions: [
+      { key: 'import', label: 'Import', Icon: Download, onClick: () => window.dispatchEvent(new CustomEvent('open-add-import')) },
+      { key: 'search', label: 'Search', Icon: Search, onClick: noop },
+    ],
+  },
+}
+
+// Standalone (home-screen) iOS apps have no system edge-swipe, so the edges are ours.
+const isStandalone = () =>
+  typeof window !== 'undefined' &&
+  (window.matchMedia('(display-mode: standalone)').matches || (navigator as any).standalone === true)
+
 export default function BottomNav() {
   const pathname = usePathname()
   const router = useRouter()
   const alloc = useAllocateDock()
-  const pageDock = usePageDockState()
+  const dockState = usePageDockState()
+  const isMain = !pathname.startsWith('/login') && !pathname.startsWith('/settings')
   const [compact, setCompact] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [chatOpen, setChatOpen] = useState(false)
@@ -36,6 +62,13 @@ export default function BottomNav() {
       : pathname.startsWith('/balances') || pathname.startsWith('/wealth') ? 'balances'
       : pathname.startsWith('/history') || pathname.startsWith('/transactions') ? 'history'
       : 'allocate'
+
+  const pageDock: PageDockSpec | null =
+    current === 'settings' || current === 'allocate' || !isMain
+      ? null
+      : dockState.owner === current && dockState.spec
+        ? dockState.spec
+        : PLACEHOLDER_DOCK[current] ?? null
 
   // Shrink the dock while scrolling down, restore on scroll up / near the top.
   useEffect(() => {
@@ -93,79 +126,118 @@ export default function BottomNav() {
     }
   }, [menuOpen])
 
-  // Horizontal swipe across main screens: Allocate <-> Balances <-> History
+  // Horizontal swipe across main screens: Allocate <-> Balances <-> History.
+  // The page follows the finger once the gesture locks horizontal, so a swipe is
+  // never "lost": past the threshold it commits, short of it it springs back.
+  const navPending = useRef(false)
+  useEffect(() => { navPending.current = false }, [pathname])
+
   useEffect(() => {
     if (isLogin || current === 'settings' || chatOpen) return
     const curPage: PageKey = current
-    let start: { x: number; y: number; t: number } | null = null
+    const idx = PAGE_POS[curPage]
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const edge = isStandalone() ? 0 : 18
+    type G = { x: number; y: number; t: number; axis: 'x' | 'y' | null; dx: number; lastX: number; lastT: number; vx: number; el: HTMLElement | null }
+    let g: G | null = null
 
-    const isHorizontallyScrollable = (el: HTMLElement | null): boolean => {
+    // Only real horizontal scrollers (payday tabs when they overflow, wide tables)
+    // and controls with their own swipe keep the gesture.
+    const ownsHorizontal = (el: HTMLElement | null): boolean => {
       let cur: HTMLElement | null = el
       while (cur && cur !== document.body) {
-        if (
-          cur.classList.contains('chip-scroll') ||
-          cur.classList.contains('liquid-seg') ||
-          cur.classList.contains('month-pill') ||
-          cur.classList.contains('bottom-nav')
-        ) {
-          return true
-        }
-        const style = window.getComputedStyle(cur)
-        if ((style.overflowX === 'auto' || style.overflowX === 'scroll') && cur.scrollWidth > cur.clientWidth + 2) {
-          return true
-        }
+        if (cur.classList.contains('month-pill') || cur.classList.contains('bottom-nav')) return true
+        const ox = window.getComputedStyle(cur).overflowX
+        if ((ox === 'auto' || ox === 'scroll') && cur.scrollWidth > cur.clientWidth + 2) return true
         cur = cur.parentElement
       }
       return false
     }
 
-    const onTouchStart = (e: TouchEvent) => {
-      if (e.touches.length !== 1) { start = null; return }
-      if (document.querySelector('.modal-backdrop')) { start = null; return }
+    const setDrag = (el: HTMLElement | null, dx: number, animate: boolean) => {
+      if (!el || reduceMotion) return
+      if (!animate) el.style.animation = 'none' // the slide-in keyframes would override the drag
+      el.style.transition = animate ? 'transform .38s cubic-bezier(.34,1.56,.64,1), opacity .25s ease' : 'none'
+      el.style.transform = dx ? `translateX(${dx}px)` : ''
+      el.style.opacity = dx ? String(Math.max(0.55, 1 - Math.abs(dx) / 700)) : ''
+    }
+    const clearDrag = (el: HTMLElement | null) => {
+      if (!el) return
+      const done = () => { el.style.transition = ''; el.removeEventListener('transitionend', done) }
+      el.addEventListener('transitionend', done)
+      setDrag(el, 0, true)
+    }
+
+    const onStart = (e: TouchEvent) => {
+      g = null
+      if (navPending.current || e.touches.length !== 1) return
+      if (document.querySelector('.modal-backdrop')) return
       const target = e.target as HTMLElement | null
-      if (target?.closest('input, textarea, select, [contenteditable="true"]')) { start = null; return }
-      if (isHorizontallyScrollable(target)) { start = null; return }
-      const touch = e.touches[0]
-      if (touch.clientX < 20 || touch.clientX > window.innerWidth - 20) { start = null; return }
-      start = { x: touch.clientX, y: touch.clientY, t: e.timeStamp }
-      const idx = PAGE_POS[curPage]
+      // A field only keeps the gesture while it's being edited (caret/selection drags).
+      // Unfocused amount inputs sit on the right of every Allocate row; swipes start there.
+      const field = target?.closest<HTMLElement>('input, textarea, select, [contenteditable="true"]')
+      if (field && (field === document.activeElement || field.matches('select, input[type="range"]'))) return
+      if (ownsHorizontal(target)) return
+      const t = e.touches[0]
+      if (t.clientX < edge || t.clientX > window.innerWidth - edge) return
+      g = { x: t.clientX, y: t.clientY, t: e.timeStamp, axis: null, dx: 0, lastX: t.clientX, lastT: e.timeStamp, vx: 0, el: document.querySelector<HTMLElement>('.page-transition') }
       if (idx > 0) warm(ITEMS[idx - 1].key)
       if (idx < ITEMS.length - 1) warm(ITEMS[idx + 1].key)
     }
 
-    const onTouchEnd = (e: TouchEvent) => {
-      if (!start) return
-      const s = start
-      start = null
-      if (document.querySelector('.modal-backdrop')) return
-      const touch = e.changedTouches[0]
-      if (!touch) return
-      const dx = touch.clientX - s.x
-      const dy = touch.clientY - s.y
-      const dt = Math.max(1, e.timeStamp - s.t)
-      const vx = Math.abs(dx) / dt
-      const passedDist = Math.abs(dx) >= 50 || (Math.abs(dx) >= 30 && vx >= 0.4)
-      if (!passedDist || Math.abs(dx) < Math.abs(dy) * 1.2) return
-
-      const idx = PAGE_POS[curPage]
-      if (dx < 0 && idx < ITEMS.length - 1) {
-        const next = ITEMS[idx + 1]
-        go(next.key, next.href)
-      } else if (dx > 0 && idx > 0) {
-        const prev = ITEMS[idx - 1]
-        go(prev.key, prev.href)
+    const onMove = (e: TouchEvent) => {
+      if (!g) return
+      const t = e.touches[0]
+      if (!t) return
+      const dx = t.clientX - g.x
+      const dy = t.clientY - g.y
+      if (!g.axis) {
+        if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return
+        g.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y'
+        if (g.axis === 'y') { g = null; return }
       }
+      e.preventDefault() // horizontal: keep the page from scrolling vertically mid-swipe
+      const dt = Math.max(1, e.timeStamp - g.lastT)
+      g.vx = 0.7 * g.vx + 0.3 * ((t.clientX - g.lastX) / dt)
+      g.lastX = t.clientX; g.lastT = e.timeStamp
+      const blocked = (dx > 0 && idx === 0) || (dx < 0 && idx === ITEMS.length - 1)
+      g.dx = dx
+      setDrag(g.el, blocked ? dx * 0.18 : dx * 0.55, false)
     }
 
-    const onTouchCancel = () => { start = null }
+    const onEnd = () => {
+      if (!g) return
+      const s = g
+      g = null
+      if (s.axis !== 'x') return
+      const dx = s.dx
+      const avgV = Math.abs(dx) / Math.max(1, s.lastT - s.t)
+      const flick = Math.abs(dx) > 24 && (avgV > 0.35 || (Math.abs(s.vx) > 0.35 && Math.sign(s.vx) === Math.sign(dx)))
+      const commit = Math.abs(dx) > 64 || flick
+      const target = dx < 0 ? ITEMS[idx + 1] : ITEMS[idx - 1]
+      if (!commit || !target || document.querySelector('.modal-backdrop')) { clearDrag(s.el); return }
+      navPending.current = true
+      if (s.el && !reduceMotion) {
+        s.el.style.transition = 'transform .16s ease-out, opacity .16s ease-out'
+        s.el.style.transform = `translateX(${dx < 0 ? -90 : 90}px)`
+        s.el.style.opacity = '0'
+      }
+      go(target.key, target.href)
+      // Safety: if the route change is slow or fails, never leave the page shifted.
+      setTimeout(() => { navPending.current = false; if (s.el?.isConnected) clearDrag(s.el) }, 1200)
+    }
 
-    document.addEventListener('touchstart', onTouchStart, { passive: true })
-    document.addEventListener('touchend', onTouchEnd, { passive: true })
-    document.addEventListener('touchcancel', onTouchCancel, { passive: true })
+    const onCancel = () => { if (g?.axis === 'x') clearDrag(g.el); g = null }
+
+    document.addEventListener('touchstart', onStart, { passive: true })
+    document.addEventListener('touchmove', onMove, { passive: false })
+    document.addEventListener('touchend', onEnd, { passive: true })
+    document.addEventListener('touchcancel', onCancel, { passive: true })
     return () => {
-      document.removeEventListener('touchstart', onTouchStart)
-      document.removeEventListener('touchend', onTouchEnd)
-      document.removeEventListener('touchcancel', onTouchCancel)
+      document.removeEventListener('touchstart', onStart)
+      document.removeEventListener('touchmove', onMove)
+      document.removeEventListener('touchend', onEnd)
+      document.removeEventListener('touchcancel', onCancel)
     }
   }, [isLogin, isSettings, chatOpen, current]) // eslint-disable-line react-hooks/exhaustive-deps
 

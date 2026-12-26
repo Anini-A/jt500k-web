@@ -27,21 +27,23 @@ export interface PageDockSpec {
   chip?: DockChip | null
 }
 
-let owner: string | null = null
-let spec: PageDockSpec | null = null
+export interface PageDockState { owner: string | null; spec: PageDockSpec | null }
+const EMPTY: PageDockState = { owner: null, spec: null }
+let state: PageDockState = EMPTY
 const listeners = new Set<() => void>()
 const emit = () => { for (const fn of listeners) fn() }
 
 const subscribe = (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn) } }
 
-export function usePageDockState(): PageDockSpec | null {
-  return useSyncExternalStore(subscribe, () => spec, () => null)
+/** Which page registered the dock, and what it offers. Check `owner` against the current page. */
+export function usePageDockState(): PageDockState {
+  return useSyncExternalStore(subscribe, () => state, () => EMPTY)
 }
 
 /** Register the dock for a page. Re-publishes every render (cheap); clears on unmount. */
 export function usePageDock(page: string, next: PageDockSpec | null) {
-  useEffect(() => { owner = page; spec = next; emit() })
+  useEffect(() => { state = { owner: page, spec: next }; emit() })
   useEffect(() => () => {
-    if (owner === page) { owner = null; spec = null; emit() }
+    if (state.owner === page) { state = EMPTY; emit() }
   }, [page])
 }

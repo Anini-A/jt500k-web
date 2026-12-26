@@ -320,10 +320,10 @@ export default function BalancesPage() {
     ? attention.length === 1 ? attention[0] : { label: `${attention.length} need attention`, onClick: attention[0].onClick }
     : null
 
-  usePageDock('balances', loading ? null : {
+  usePageDock('balances', {
     primary: pricesStale
       ? { key: 'sync', label: `Sync prices · ${priceAgeDays}d old`, Icon: RotateCw, onClick: refreshPrices, busy: refreshing, attention: true }
-      : activeDebts.length > 0
+      : loading || activeDebts.length > 0
         ? { key: 'debt', label: 'Pay debt', Icon: CreditCard, onClick: () => openSheet('debt') }
         : { key: 'reserve', label: 'Add to reserve', Icon: PiggyBank, onClick: () => openSheet('reserves') },
     actions: [
